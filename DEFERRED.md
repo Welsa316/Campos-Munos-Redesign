@@ -20,9 +20,11 @@ Built: `docs/phase1-automation.md`. Decided out of scope on 2026-11-11:
 - **Automatic payment reminders** (decided the same day, after a first
   version was built and removed). Every payment reminder is still approved by
   a person in Billing → Reminders; there is no rule-level "send automatically".
-- **Management digest** (daily or weekly counts emailed to Juan). Nothing
-  from the automation is emailed outside the portal unless a second-level
-  escalation address is set (it is empty).
+- ~~**Management digest**~~ Built on 2026-12-04 as its own feature, apart
+  from the automation worker: `docs/weekly-digest.md`. Off until
+  `WEEKLY_DIGEST_ENABLED=true`. Nothing from the automation itself is emailed
+  outside the portal unless a second-level escalation address is set (it is
+  empty).
 
 Waiting on a decision or an asset from the firm, not on code:
 
