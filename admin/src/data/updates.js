@@ -24,8 +24,7 @@ export const SECTIONS = {
 export const UPDATES = [
   {
     id: 'weekly-digest',
-    // Placeholder until it goes live: set to the merge time.
-    at: '2026-12-04T12:00:00Z',
+    at: '2026-12-04T06:44:00Z',
     section: 'admin',
     any: ['integrations.view'],
     title: 'A weekly digest for Juan',
