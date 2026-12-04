@@ -24,6 +24,9 @@ export const SYSTEM_EVENTS = Object.freeze({
   'automation.opt_out': 'Recorded an opt-out from automatic messages',
   'automation.opt_in': 'Removed an opt-out after the person asked to be texted again',
   'automation.job_failed': 'An automation step failed',
+  // The weekly digest (server/digest/).
+  'digest.sent': 'Sent the weekly digest',
+  'digest.failed': 'The weekly digest could not be sent',
 })
 
 function clean(details) {

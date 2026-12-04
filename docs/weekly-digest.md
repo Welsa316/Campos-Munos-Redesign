@@ -1,0 +1,150 @@
+# Weekly digest
+
+One email to Juan every Friday at 7:00 AM New Orleans time, saying how the
+week went for new people reaching the firm: website leads, first-time
+callers, how the phones were answered, and who is still waiting.
+
+**Off until it is switched on.** Deploying this code sends nothing. It goes
+out only when `WEEKLY_DIGEST_ENABLED` is exactly `true` on the API service.
+
+Code: `server/digest/` (the figures, the email, the worker),
+`server/routes/digest.js` (preview and test send),
+`admin/src/modules/automation/DigestCard.vue` (the administrator's card).
+
+## Why
+
+Juan has no view of how leads are going without opening the portal and
+adding things up himself. The digest gives him the week at a glance, beside
+the week before, without a login. It reports on the firm, never on a person.
+
+## Goals, and what it is not
+
+- **Counts only.** No client's name, number, address or message is in the
+  email. Detail is in the portal, behind a sign-in.
+- **The portal's own words and rules.** Every phone figure is counted the
+  way the Calls page counts it, under the same label, so Juan and the staff
+  read the same numbers.
+- **Not a staff scorecard.** Nothing is attributed to anyone.
+- **Not a conversion report.** Retained is only ever set by hand and nothing
+  the portal sees proves a signing; at a dozen leads a week a percentage
+  jumps around. Counts are shown, beside last week and a four-week average.
+- **A wrong number is worse than a missing one.** A figure the data cannot
+  support is left out and the email says so, rather than shown as zero.
+
+## What is in it
+
+The week is seven whole days in New Orleans time: Friday 00:00 to the next
+Friday 00:00. The email sent on Friday the 4th covers Friday the 27th
+through Thursday the 3rd.
+
+| Section | Figure | How it is counted |
+|---|---|---|
+| New people | Website leads | `submissions` created in the week, not Spam (status `closed`, or `spam_state = 'spam'`). Beside it: last week, and the average of the four weeks before. Split by form or chat, and by language |
+| | First-time callers | Outside numbers with an incoming call in the week that was answered or proven not answered, that had never called or been called before the week, are not an existing billing client, not a website lead (those are counted as leads), and not a number or call staff marked as needing no callback |
+| What they asked about | per consultation type | this week's website leads, by `consultation_type`, most first |
+| Where they came from | per campaign | this week's website leads, by `utm_source` and `utm_campaign`; the rest as "No campaign link" |
+| Phones, office hours | Answered | incoming outside calls in office hours classified `answered` |
+| | Not answered | `summarizeMissed`: proven not answered by anyone (not answered, caller hung up, ended before ringing, voicemail), not marked "No callback needed" |
+| | Not called back | `summarizeMissed().notReturned`: of those, nobody has called the number since, the caller has not got through since, and nobody marked it handled |
+| | After hours | incoming outside calls outside office hours, and how many left a voicemail |
+| Follow-up | This week's leads now | this week's website leads by their current status |
+| | Waiting now | website leads still New after two office days (last 90 days); callers in Needs attention (`callKpis().needsAttention`) |
+| Last four weeks | per week | website leads, first-time callers, answered, not answered |
+
+Left out on purpose:
+
+- **Calls with no outcome recorded by RingCentral** ("Not confirmed" on a
+  call's details). They are in none of the portal's counts, so they are in
+  none of the digest's, without a footnote. Because of them, and of calls
+  ended by the phone system, no "incoming total" is shown: answered and not
+  answered would not add up to it.
+- **Time to first contact.** The portal sees a reply sent from it and a
+  connected call. It does not see the office's usual reply, an email from the
+  office inbox, so the figure would understate the staff's work.
+- **WhatsApp.** The number is not on the Cloud API yet; nothing arrives.
+- **Payments.** A different subject.
+
+Figures that are held back when the data cannot support them:
+
+- **First-time callers** needs a call history. It is shown for a week only
+  when the call log reaches back at least 30 days before that week began.
+- **Phones** are shown for a week only when the call import has succeeded
+  since that week ended and the call log reaches back to its first day; for
+  the latest week the import must also have succeeded in the last 24 hours.
+  Otherwise the section says the call log is out of date, and "Needs
+  attention" is left out with it.
+
+## How it is sent
+
+- **When.** A timer in `index.js` runs every five minutes. The digest is due
+  from Friday 7:00 AM New Orleans time (7:00 on the wall clock all year, so
+  CST in winter and CDT in summer) and for 24 hours after. A server that was
+  down at 7:00 sends when it comes back that day; after 24 hours the week is
+  skipped rather than sent late.
+- **Once.** `weekly_digests` has one row per week, keyed by the week's first
+  day. The row is claimed before the email is sent, so two instances, a
+  restart or a retry send one email. The send carries a Resend idempotency
+  key for the week, so a retry after a lost answer cannot produce a second.
+- **Retries.** A transient failure is tried again on a later run, up to five
+  attempts. A refusal (a bad address, an unverified domain) fails at once.
+- **To whom.** `WEEKLY_DIGEST_TO`, or `juan@camulaw.com` when it is not set.
+  From the firm's notification address, like the reminder emails.
+- **Outside production nothing is sent** unless the recipient is listed in
+  `REMINDER_EMAIL_ALLOWLIST` (development: `tech@camulaw.com` only). When
+  that list is set it limits production too. A week that could not be sent
+  for that reason is not used up: it goes out as soon as it can, within the
+  24 hours.
+- **Activity log.** Each send, and each failure, is a line by "The portal
+  itself".
+
+## The administrator's card
+
+Integrations → Automation → **Weekly digest**. Administrators only.
+
+- Whether it is on, who it goes to, when the next one is due, and what
+  happened to the last one.
+- **Preview**: this week's email as it would go out now, built from the live
+  figures, shown on the page. Nothing is sent.
+- **Send a test to me**: the same email, marked `[TEST]`, to the signed-in
+  administrator's own address. It does not count as the week's digest.
+
+Preview and test work with the switch off, so the numbers can be read
+against the portal before Juan ever receives one.
+
+## Switching it on
+
+1. Deploy. Open Integrations → Automation → Weekly digest and press
+   **Preview**. Compare the figures with Calls and Messages.
+2. **Send a test to me**, and read it in a mail client.
+3. Set `WEEKLY_DIGEST_ENABLED=true` on the API service. Set
+   `WEEKLY_DIGEST_TO` only if it should go somewhere other than
+   `juan@camulaw.com`.
+
+To stop it: set the variable back to `false`.
+
+## Approaches considered
+
+1. **Its own module, timer and table** (chosen). Independent of the
+   automation worker, so it can be on while every other automation is off,
+   and a failure in one never touches the other.
+2. **A job in the automation queue.** Reuses the queue's retries, but ties
+   the digest to `AUTOMATION_ENABLED`, which is off, and to the worker's
+   test-recipient rules, which are about messages to clients.
+3. **A scheduled request from outside** (a Railway cron hitting an
+   endpoint). One more thing to configure and secure, and nothing in the
+   portal would show whether it ran.
+
+## Database
+
+Additive (`server/db/digestSchema.js`): one new table, `weekly_digests`.
+Nothing else changes.
+
+## Tests
+
+`server/digest/digest.unit.test.js` (the week's boundaries across both
+clock changes, the email's wording, escaping, who may receive it) and
+`server/digest.test.js`, over a real Postgres with synthetic people and
+555-01xx numbers: each figure against seeded leads and calls, what is held
+back, sent once by several instances, retried, given up on, and the
+administrator's routes. `admin/test/digest.test.js` for the card's wording.
+Each rule was broken on purpose once to confirm a test goes red for it.

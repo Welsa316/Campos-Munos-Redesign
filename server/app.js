@@ -32,6 +32,7 @@ import { createWorkQueueRouter } from './routes/workQueue.js'
 import { createColorsRouter } from './routes/colors.js'
 import { createRingCentralWebhookRouter } from './routes/ringcentralWebhook.js'
 import { createAutomationRouter } from './routes/automation.js'
+import { createDigestRouter } from './routes/digest.js'
 import { activityRecorder } from './activity/recorder.js'
 import {
   resolveOrigins, corsOptionsDelegate, requireTrustedOrigin, resolveClientIp,
@@ -70,7 +71,7 @@ export function readinessCheck(query, { ttlMs = 5000, now = Date.now } = {}) {
   }
 }
 
-export function createApp({ env = process.env, log = logger, beforeFallback, readyQuery, pushTransport } = {}) {
+export function createApp({ env = process.env, log = logger, beforeFallback, readyQuery, pushTransport, digestMailer } = {}) {
   const app = express()
   app.disable('x-powered-by')
 
@@ -179,6 +180,9 @@ export function createApp({ env = process.env, log = logger, beforeFallback, rea
   // What the portal does on its own: switches, health, exceptions, settings
   // (server/automation/). Administrators only.
   app.use('/api/automation', createAutomationRouter({ env }))
+  // The weekly digest to Juan: its state, a preview and a test send
+  // (server/digest/). Administrators only.
+  app.use('/api/digest', createDigestRouter({ env, mailer: digestMailer }))
 
   // API 404s — registered before any frontend fallback so an unknown /api/*
   // path returns JSON instead of a page.
