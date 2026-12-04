@@ -40,9 +40,9 @@ through Thursday the 3rd.
 | Section | Figure | How it is counted |
 |---|---|---|
 | New people | Website leads | `submissions` created in the week, not Spam (status `closed`, or `spam_state = 'spam'`). Beside it: last week, and the average of the four weeks before. Split by form or chat, and by language |
-| | First-time callers | Outside numbers with an incoming call in the week that was answered or proven not answered, that had never called or been called before the week, are not an existing billing client, not a website lead (those are counted as leads), and not a number or call staff marked as needing no callback |
+| | First-time callers | Outside numbers with an incoming call in the week that was answered or proven not answered, that had never called or been called before the week, are not an existing billing client, not a website lead (those are counted as leads), and not a number or call staff marked as needing no callback. "Client" and "lead" as the portal knew them when the week ended, so a week's count does not shrink later |
 | What they asked about | per consultation type | this week's website leads, by `consultation_type`, most first |
-| Where they came from | per campaign | this week's website leads, by `utm_source` and `utm_campaign`; the rest as "No campaign link" |
+| Where they came from | per campaign | this week's website leads, by `utm_source`, `utm_medium` and `utm_campaign`: the six busiest by name (a tag is cut at 60 characters), the others as "Other campaigns", untagged leads as "No campaign link" |
 | Phones, office hours | Answered | incoming outside calls in office hours classified `answered` |
 | | Not answered | `summarizeMissed`: proven not answered by anyone (not answered, caller hung up, ended before ringing, voicemail), not marked "No callback needed" |
 | | Not called back | `summarizeMissed().notReturned`: of those, nobody has called the number since, the caller has not got through since, and nobody marked it handled |
@@ -69,7 +69,8 @@ Figures that are held back when the data cannot support them:
 - **First-time callers** needs a call history. It is shown for a week only
   when the call log reaches back at least 30 days before that week began.
 - **Phones** are shown for a week only when the call import has succeeded
-  since that week ended and the call log reaches back to its first day; for
+  since that week ended, its last run was not cut off before reading
+  everything, and the call log reaches back to its first day; for
   the latest week the import must also have succeeded in the last 24 hours.
   Otherwise the section says the call log is out of date, and "Needs
   attention" is left out with it.
@@ -81,10 +82,14 @@ Figures that are held back when the data cannot support them:
   CST in winter and CDT in summer) and for 24 hours after. A server that was
   down at 7:00 sends when it comes back that day; after 24 hours the week is
   skipped rather than sent late.
-- **Once.** `weekly_digests` has one row per week, keyed by the week's first
-  day. The row is claimed before the email is sent, so two instances, a
-  restart or a retry send one email. The send carries a Resend idempotency
-  key for the week, so a retry after a lost answer cannot produce a second.
+- **Once.** `weekly_digests` has one row per week and recipient. The row is
+  claimed before the email is sent, so two instances, a restart or a retry
+  send one email. The send carries a Resend idempotency key for the week and
+  recipient, so a retry after a lost answer cannot produce a second. If the
+  figures moved between the two attempts Resend refuses the changed email
+  under that key; on a second or later attempt that refusal is read as "the
+  first one went out". The recipient is part of the key so a development
+  machine's send to its own test address never uses up the week for Juan.
 - **Retries.** A transient failure is tried again on a later run, up to five
   attempts. A refusal (a bad address, an unverified domain) fails at once.
 - **To whom.** `WEEKLY_DIGEST_TO`, or `juan@camulaw.com` when it is not set.
@@ -94,8 +99,9 @@ Figures that are held back when the data cannot support them:
   that list is set it limits production too. A week that could not be sent
   for that reason is not used up: it goes out as soon as it can, within the
   24 hours.
-- **Activity log.** Each send, and each failure, is a line by "The portal
-  itself".
+- **Activity log.** Each send, and each failure that will not be tried
+  again, is a line by "The portal itself". A failure that a later attempt
+  put right is not.
 
 ## The administrator's card
 
@@ -103,8 +109,8 @@ Integrations → Automation → **Weekly digest**. Administrators only.
 
 - Whether it is on, who it goes to, when the next one is due, and what
   happened to the last one.
-- **Preview**: this week's email as it would go out now, built from the live
-  figures, shown on the page. Nothing is sent.
+- **Preview**: the latest finished week's email as it would go out now,
+  built from the live figures, shown on the page. Nothing is sent.
 - **Send a test to me**: the same email, marked `[TEST]`, to the signed-in
   administrator's own address. It does not count as the week's digest.
 
@@ -119,6 +125,11 @@ against the portal before Juan ever receives one.
 3. Set `WEEKLY_DIGEST_ENABLED=true` on the API service. Set
    `WEEKLY_DIGEST_TO` only if it should go somewhere other than
    `juan@camulaw.com`.
+
+**Switching it on between Friday 7:00 AM and Saturday 7:00 AM sends that
+week's digest at once**, within five minutes: the week is still due. To
+start with the following Friday instead, switch it on from Saturday morning
+onwards.
 
 To stop it: set the variable back to `false`.
 

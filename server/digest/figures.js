@@ -9,7 +9,8 @@
 //
 // A figure the data cannot support is null, never zero:
 //   phones             the call import has not succeeded since the week ended
-//                      (or, for the latest week, in the last 24 hours), or
+//                      (or, for the latest week, in the last 24 hours), its
+//                      last run was cut off before reading everything, or
 //                      the call log does not reach back to the week's start
 //   first-time callers the same, or the call log does not reach back
 //                      FIRST_TIME_HISTORY_DAYS before the week: without a
@@ -72,7 +73,8 @@ async function leadBreakdown(db, period) {
  * incoming call the portal counts, from a number with no call in either
  * direction before the week, that is not an existing client, not a website
  * lead (those are counted as leads), and not a number or call staff marked
- * as needing no callback.
+ * as needing no callback. "Client" and "lead" as the portal knew them when
+ * the week ended.
  */
 async function firstTimeCallers(db, period) {
   return (await db.query(
@@ -82,8 +84,12 @@ async function firstTimeCallers(db, period) {
         WHERE ${INCOMING} AND c.counterpart_key <> '' AND c.started_at >= $1 AND c.started_at < $2
           AND ${COUNTED} AND NOT ${EXCLUDED_SQL}
           AND NOT EXISTS (SELECT 1 FROM rc_calls p WHERE p.counterpart_key = c.counterpart_key AND p.started_at < $1 AND NOT p.is_internal)
-          AND NOT EXISTS (SELECT 1 FROM billing_client_contacts cc WHERE cm_phone_key(cc.phone_e164) = c.counterpart_key)
-          AND NOT EXISTS (SELECT 1 FROM submissions s WHERE cm_phone_key(s.phone) = c.counterpart_key)
+          -- Only what was on record by the end of the week, so a week's
+          -- count does not shrink later when a caller becomes a client or
+          -- writes in through the website.
+          AND NOT EXISTS (SELECT 1 FROM billing_client_contacts cc JOIN billing_clients bc ON bc.id = cc.client_id
+                           WHERE cm_phone_key(cc.phone_e164) = c.counterpart_key AND bc.created_at < $2)
+          AND NOT EXISTS (SELECT 1 FROM submissions s WHERE cm_phone_key(s.phone) = c.counterpart_key AND s.created_at < $2)
         GROUP BY c.counterpart_key) x`, within(period)
   )).rows[0].n
 }
@@ -93,7 +99,9 @@ async function callCounts(db, period) {
   const hours = businessHoursSql('c.started_at')
   return (await db.query(
     `SELECT COUNT(*) FILTER (WHERE ${hours} AND c.classification = 'answered')::int AS answered,
-            COUNT(*) FILTER (WHERE NOT ${hours} AND ${COUNTED} AND NOT ${EXCLUDED_SQL})::int AS after_hours,
+            -- As the Calls page counts: a mark ("no callback needed") takes a
+            -- call out of the unanswered counts, never out of answered.
+            COUNT(*) FILTER (WHERE NOT ${hours} AND (c.classification = 'answered' OR (${UNANSWERED_SQL('c.classification')} AND NOT ${EXCLUDED_SQL})))::int AS after_hours,
             COUNT(*) FILTER (WHERE NOT ${hours} AND c.classification = 'voicemail' AND NOT ${EXCLUDED_SQL})::int AS after_hours_voicemail
        FROM rc_calls c
       WHERE ${INCOMING} AND c.started_at >= $1 AND c.started_at < $2`, within(period)
@@ -101,10 +109,12 @@ async function callCounts(db, period) {
 }
 
 /** What the call log can support for a week: { phones, firstTime }. */
-function support(period, { importedAt, firstCallAt, now, latest }) {
+function support(period, { importedAt, truncated, firstCallAt, now, latest }) {
   const imported = importedAt ? new Date(importedAt).getTime() : null
   const first = firstCallAt ? new Date(firstCallAt).getTime() : null
-  const complete = imported != null && imported >= period.end.getTime() && first != null && first <= period.start.getTime()
+  // A run that was cut off left its oldest calls unread (it reads them again
+  // next time): until one finishes, no week is known to be whole.
+  const complete = !truncated && imported != null && imported >= period.end.getTime() && first != null && first <= period.start.getTime()
   const fresh = !latest || (imported != null && now.getTime() - imported <= IMPORT_FRESH_MS)
   const phones = complete && fresh
   return { phones, firstTime: phones && first <= period.start.getTime() - FIRST_TIME_HISTORY_DAYS * DAY }
@@ -150,7 +160,7 @@ export async function weekFigures(db, { period, now = new Date() }) {
     db.query('SELECT MIN(started_at) AS at FROM rc_calls'),
     loadSettings(db),
   ])
-  const ctx = { importedAt: sync.lastSuccessAt, firstCallAt: firstCall.rows[0].at, now }
+  const ctx = { importedAt: sync.lastSuccessAt, truncated: Boolean(sync.truncated), firstCallAt: firstCall.rows[0].at, now }
   const weeks = []
   for (const [i, p] of [period, ...previousPeriods(period, 4)].entries()) weeks.push(await weekBasics(db, p, { ...ctx, latest: i === 0 }))
   const [current, ...before] = weeks

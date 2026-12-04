@@ -1,10 +1,10 @@
 // Sending the weekly digest (docs/weekly-digest.md). index.js calls
 // runWeeklyDigest every few minutes; nothing here needs the portal open.
 //
-// Off unless WEEKLY_DIGEST_ENABLED is exactly 'true'. Sent once per week:
-// the week's row in weekly_digests is claimed before the email goes out, so
-// a second instance, a restart or a retry finds it taken, and the send
-// carries one idempotency key per week on top of that.
+// Off unless WEEKLY_DIGEST_ENABLED is exactly 'true'. Sent once per week and
+// recipient: that row in weekly_digests is claimed before the email goes out,
+// so a second instance, a restart or a retry finds it taken, and the send
+// carries one idempotency key per week and recipient on top of that.
 //
 // Outside production nothing is sent unless the recipient is on
 // REMINDER_EMAIL_ALLOWLIST (development: tech@camulaw.com only), so a copy of
@@ -64,8 +64,10 @@ export function emailReady(env = process.env) {
 
 // Resend refuses a repeated idempotency key whose email differs from the
 // first one's. The figures can move between two attempts (a caller was
-// called back meanwhile), so that refusal means the first attempt reached
-// Resend and went out: the week is sent, not failed.
+// called back meanwhile), so on a second or later attempt that refusal means
+// an earlier attempt of ours reached Resend and went out: the week is sent,
+// not failed. On a first attempt there is no earlier one of ours, so it is
+// an ordinary refusal.
 const ALREADY_ACCEPTED = /^invalid_idempotent_request/
 
 /**
@@ -92,8 +94,8 @@ export async function runWeeklyDigest(db, { env = process.env, mailer = null, no
   const claimed = await db.query(
     `INSERT INTO weekly_digests (period_start, period_end, status, attempts, recipient, created_at, updated_at)
      VALUES ($1::date, $1::date + 6, 'sending', 1, $2, $3, $3)
-     ON CONFLICT (period_start) DO UPDATE
-        SET status = 'sending', attempts = weekly_digests.attempts + 1, recipient = EXCLUDED.recipient, updated_at = $3
+     ON CONFLICT (period_start, recipient) DO UPDATE
+        SET status = 'sending', attempts = weekly_digests.attempts + 1, updated_at = $3
       WHERE weekly_digests.attempts < $4
         AND ((weekly_digests.status = 'failed' AND weekly_digests.updated_at <= $5)
           OR (weekly_digests.status = 'sending' AND weekly_digests.updated_at <= $6))
@@ -106,24 +108,24 @@ export async function runWeeklyDigest(db, { env = process.env, mailer = null, no
   let result
   try {
     const email = renderDigest(await weekFigures(db, { period: due.period, now }), { env })
-    result = await mailer.send({ to: recipient, ...email, idempotencyKey: `weekly-digest:${week}` })
+    result = await mailer.send({ to: recipient, ...email, idempotencyKey: `weekly-digest:${week}:${recipient}` })
   } catch (err) {
     // The figures could not be read: worth another try.
     result = { ok: false, error: String(err?.code || err?.name || 'error').slice(0, 80), transient: true }
     log?.warn?.({ err: { name: err?.name, code: err?.code, message: err?.message } }, 'Weekly digest could not be built')
   }
-  if (!result.ok && ALREADY_ACCEPTED.test(String(result.error || ''))) result = { ok: true, id: null }
+  if (!result.ok && attempts > 1 && ALREADY_ACCEPTED.test(String(result.error || ''))) result = { ok: true, id: null }
 
   if (result.ok) {
-    await db.query("UPDATE weekly_digests SET status = 'sent', provider_id = $2, error = NULL, sent_at = $3, updated_at = $3 WHERE period_start = $1::date", [week, result.id || null, now])
+    await db.query("UPDATE weekly_digests SET status = 'sent', provider_id = $2, error = NULL, sent_at = $3, updated_at = $3 WHERE period_start = $1::date AND recipient = $4", [week, result.id || null, now, recipient])
     await recordSystemEvent(db, { action: 'digest.sent', details: { week }, log })
     return { status: 'sent', week }
   }
   // A refusal will fail the same way again: no more attempts.
   const final = !result.transient || attempts >= MAX_ATTEMPTS
   await db.query(
-    "UPDATE weekly_digests SET status = 'failed', error = $2, attempts = CASE WHEN $3::boolean THEN $4 ELSE attempts END, updated_at = $5 WHERE period_start = $1::date",
-    [week, String(result.error || 'failed').slice(0, 300), !result.transient, MAX_ATTEMPTS, now]
+    "UPDATE weekly_digests SET status = 'failed', error = $2, attempts = CASE WHEN $3::boolean THEN $4 ELSE attempts END, updated_at = $5 WHERE period_start = $1::date AND recipient = $6",
+    [week, String(result.error || 'failed').slice(0, 300), !result.transient, MAX_ATTEMPTS, now, recipient]
   )
   if (final) await recordSystemEvent(db, { action: 'digest.failed', outcome: 'failed', details: { week, reason: String(result.error || 'failed').split(':')[0] }, log })
   return { status: 'failed', week, error: result.error, final }
@@ -132,17 +134,28 @@ export async function runWeeklyDigest(db, { env = process.env, mailer = null, no
 /** Where the digest stands, for the administrator's card. Never a figure, only state. */
 export async function digestStatus(db, { env = process.env, now = new Date() } = {}) {
   const recipient = digestRecipient(env)
-  const last = (await db.query(
-    "SELECT to_char(period_start, 'YYYY-MM-DD') AS week, status, attempts, recipient, error, sent_at, updated_at FROM weekly_digests ORDER BY period_start DESC LIMIT 1"
-  )).rows[0]
+  // The latest one to whoever it goes to now (a development machine's own
+  // sends to its test address are not Juan's).
+  const last = recipient ? (await db.query(
+    "SELECT to_char(period_start, 'YYYY-MM-DD') AS week, status, attempts, recipient, error, sent_at, updated_at FROM weekly_digests WHERE recipient = $1 ORDER BY period_start DESC LIMIT 1", [recipient]
+  )).rows[0] : null
   const allowed = mayReceive(env, recipient)
+  const due = dueDigest(now)
+  const outOfAttempts = last && last.attempts >= MAX_ATTEMPTS
+  // A send cut off on its last attempt is never taken up again: it failed.
+  const stuck = last?.status === 'sending' && outOfAttempts && now.getTime() - new Date(last.updated_at).getTime() > STUCK_AFTER_MS
+  const status = stuck ? 'failed' : last?.status
   return {
     on: envOn(env, DIGEST_SWITCH),
     switch: DIGEST_SWITCH,
     recipient,
     canSend: !allowed.ok ? allowed : emailReady(env) ? { ok: true, reason: null } : { ok: false, reason: 'email_not_configured' },
     nextDueAt: nextDue(now),
-    last: last ? { week: last.week, status: last.status, attempts: last.attempts, recipient: last.recipient, error: last.error, sentAt: last.sent_at, at: last.updated_at } : null,
+    last: last ? {
+      week: last.week, status, attempts: last.attempts, recipient: last.recipient, error: last.error, sentAt: last.sent_at, at: last.updated_at,
+      // Not sent yet, and the worker will still try: attempts remain and the week is still due.
+      willRetry: status === 'failed' && !outOfAttempts && due?.period.key === last.week,
+    } : null,
   }
 }
 

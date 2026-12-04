@@ -29,6 +29,10 @@ test('on: when the next one is due and what happened to the last, in New Orleans
   const failed = digestCardText({ ...OFF, on: true, last: { ...SENT, status: 'failed', sentAt: null, error: 'validation_error: no' } })
   assert.equal(failed.last, 'Week of Nov 27 – Dec 3: not sent')
   assert.equal(failed.lastTone, 'warn')
+  // A failure the portal will still retry is not reported as final.
+  const retrying = digestCardText({ ...OFF, on: true, last: { ...SENT, status: 'failed', sentAt: null, willRetry: true } })
+  assert.equal(retrying.last, 'Week of Nov 27 – Dec 3: not sent yet. It will be tried again within a few minutes.')
+  assert.equal(retrying.lastTone, 'warn')
 })
 
 test('on, but this server could not send it: waiting, with the reason', () => {

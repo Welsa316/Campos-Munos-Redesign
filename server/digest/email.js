@@ -37,6 +37,23 @@ const item = (label, value, hint = null) => ({ label, value: num(value), hint })
 // Most first; equal counts in the order a reader would look them up.
 const byCountThenLabel = (items) => [...items].sort((a, b) => Number(b.value) - Number(a.value) || a.label.localeCompare(b.label))
 
+// A campaign tag is whatever the person who built the link typed, and anyone
+// can type an address. So only the busiest few are named, each cut to a
+// length a real tag fits in, and the rest are one line.
+export const CAMPAIGNS_SHOWN = 6
+export const CAMPAIGN_LABEL_MAX = 60
+function campaignItems(byCampaign) {
+  const named = byCampaign.filter((c) => c.label)
+  const none = byCampaign.filter((c) => !c.label).reduce((n, c) => n + c.count, 0)
+  const rest = named.slice(CAMPAIGNS_SHOWN).reduce((n, c) => n + c.count, 0)
+  const cut = (label) => (label.length > CAMPAIGN_LABEL_MAX ? `${label.slice(0, CAMPAIGN_LABEL_MAX - 1).trimEnd()}…` : label)
+  return [
+    ...named.slice(0, CAMPAIGNS_SHOWN).map((c) => item(cut(c.label), c.count)),
+    rest ? item('Other campaigns', rest) : null,
+    none ? item('No campaign link', none) : null,
+  ].filter(Boolean)
+}
+
 /** What the email says, independent of how it is laid out. */
 export function digestModel(f) {
   const { leads, callers, phones, waiting } = f
@@ -54,7 +71,7 @@ export function digestModel(f) {
   sections.push(leads.total
     ? { title: 'What they asked about', items: byCountThenLabel(leads.byType.map((t) => item(TYPE_LABELS[t.key] || t.key, t.count))) }
     : { title: 'What they asked about', note: 'No website leads this week.' })
-  if (leads.total) sections.push({ title: 'Where they came from', items: leads.byCampaign.map((c) => item(c.label || 'No campaign link', c.count)) })
+  if (leads.total) sections.push({ title: 'Where they came from', items: campaignItems(leads.byCampaign) })
 
   sections.push(phones
     ? {

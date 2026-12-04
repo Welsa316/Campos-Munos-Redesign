@@ -39,18 +39,27 @@ const [P1, P2, , P4] = previousPeriods(PERIOD, 4)
 // "Production" only inside this object: it is what lets an email leave.
 const ON = { NODE_ENV: 'production', WEEKLY_DIGEST_ENABLED: 'true', PORTAL_URL: 'https://portal.example.test' }
 
-// Email: like Resend, a repeated idempotency key is not sent again.
+// Email, behaving like Resend: a repeated idempotency key with the same
+// email is not sent again and answers as the first did; the same key with a
+// different email is refused. `sent` is what really went out.
+// A queued answer replaces the provider's; { lost: true } means the provider
+// took the email and its answer never arrived.
 const mail = { sent: [], calls: [], keys: new Map(), queue: [] }
+const payload = (m) => JSON.stringify([m.to, m.subject, m.html, m.text])
+function accept(msg) {
+  const seen = mail.keys.get(msg.idempotencyKey)
+  if (seen) return seen.payload === payload(msg) ? { ok: true, id: seen.id } : { ok: false, error: 'invalid_idempotent_request: this key was used with a different email', transient: false }
+  const id = `em_${mail.sent.length + 1}`
+  mail.keys.set(msg.idempotencyKey, { id, payload: payload(msg) })
+  mail.sent.push(msg)
+  return { ok: true, id }
+}
 const mailer = {
   async send(msg) {
     mail.calls.push(msg)
     const next = mail.queue.shift()
-    if (next) return next
-    if (mail.keys.has(msg.idempotencyKey)) return { ok: true, id: mail.keys.get(msg.idempotencyKey) }
-    const id = `em_${mail.sent.length + 1}`
-    mail.keys.set(msg.idempotencyKey, id)
-    mail.sent.push(msg)
-    return { ok: true, id }
+    if (next?.lost) { accept(msg); return { ok: false, error: 'timeout', transient: true } }
+    return next || accept(msg)
   },
 }
 
@@ -112,7 +121,7 @@ async function seed() {
   // --- the call log goes back far enough, and was imported ten minutes ago ---
   await addCall({ when: at('2026-09-01', 10), number: '+15045550199', direction: 'outbound' })
   await imported(new Date(NOW.getTime() - 10 * MIN))
-  const client = (await db.query("INSERT INTO billing_clients (display_name) VALUES ('Carmen Ejemplo') RETURNING id")).rows[0].id
+  const client = (await db.query("INSERT INTO billing_clients (display_name, created_at) VALUES ('Carmen Ejemplo', $1) RETURNING id", [at('2026-10-01', 9)])).rows[0].id
   await db.query('INSERT INTO billing_client_contacts (client_id, phone_e164) VALUES ($1, $2)', [client, G])
   await db.query("INSERT INTO rc_ignored_numbers (counterpart_key, number, reason) VALUES (cm_phone_key($1), $1, 'spam')", [F])
   await addCall({ when: at('2026-10-15', 10), number: H }) // H has called before
@@ -187,7 +196,7 @@ after(async () => {
 beforeEach(async () => { if (!SKIP) await seed() })
 
 const figures = (o = {}) => weekFigures(db, { period: PERIOD, now: NOW, ...o })
-const rows = async () => (await db.query("SELECT to_char(period_start, 'YYYY-MM-DD') AS week, to_char(period_end, 'YYYY-MM-DD') AS last_day, status, attempts, recipient, provider_id, error FROM weekly_digests ORDER BY period_start")).rows
+const rows = async () => (await db.query("SELECT to_char(period_start, 'YYYY-MM-DD') AS week, to_char(period_end, 'YYYY-MM-DD') AS last_day, status, attempts, recipient, provider_id, error FROM weekly_digests ORDER BY period_start, recipient")).rows
 const events = async () => (await db.query("SELECT action, outcome, details FROM staff_activity WHERE source = 'system' ORDER BY id")).rows
 const run = (now = NOW, env = {}, deps = {}) => runWeeklyDigest(db, { env: { ...ON, ...env }, mailer, now, ...deps })
 
@@ -219,6 +228,12 @@ test('phones: the Calls page’s own counts, and nothing for a call with no reco
   // The same rules as the portal: taking the 'unknown' and 'system' calls away changes nothing.
   await db.query("DELETE FROM rc_calls WHERE classification IN ('unknown', 'system')")
   assert.deepEqual((await figures()).phones, f.phones)
+  // A mark on a number ("no callback needed") takes its calls out of the
+  // unanswered counts, never out of answered, in office hours or outside them.
+  await addCall({ when: at('2026-12-01', 10), number: F })
+  await addCall({ when: at('2026-11-29', 14), number: F })
+  await addCall({ when: at('2026-11-29', 15), number: F, cls: 'voicemail' })
+  assert.deepEqual((await figures()).phones, { ...f.phones, answered: 5, afterHours: 3 })
 })
 
 test('first-time callers: new numbers only, and nobody counted twice', { skip: SKIP }, async () => {
@@ -233,6 +248,12 @@ test('first-time callers: new numbers only, and nobody counted twice', { skip: S
   assert.equal((await figures()).callers.firstTime, 3)
   // A caller who then writes in through the website is a website lead, not a first-time caller as well.
   await addLead({ when: at('2026-12-03', 9), phone: '(504) 555-0111' })
+  assert.equal((await figures()).callers.firstTime, 2)
+  // But a week's count is what was true when it ended: writing in, or becoming
+  // a client, the week after does not take a caller back out of it.
+  await addLead({ when: at('2026-12-04', 0, 10), phone: C })
+  const later = (await db.query("INSERT INTO billing_clients (display_name, created_at) VALUES ('Irene Ejemplo', $1) RETURNING id", [at('2026-12-04', 6)])).rows[0].id
+  await db.query('INSERT INTO billing_client_contacts (client_id, phone_e164) VALUES ($1, $2)', [later, I])
   assert.equal((await figures()).callers.firstTime, 2)
 })
 
@@ -269,6 +290,12 @@ test('a call log that has not updated: phone figures are held back, not shown as
   assert.equal(f.waiting.leads, 2)
   // A week the import had finished with is still shown.
   assert.deepEqual(f.history.map((w) => [w.answered, w.notAnswered]), [[null, null], [2, 0], [0, 0], [0, 0]])
+  // Imported a moment ago, but the run was cut off before it had read everything.
+  await imported(new Date(NOW.getTime() - MIN))
+  assert.equal((await figures()).phones.answered, 4)
+  await db.query('UPDATE rc_call_sync_state SET last_truncated = TRUE')
+  assert.equal((await figures()).phones, null)
+  assert.deepEqual((await figures()).history.map((w) => w.answered), [null, null, null, null])
   // Never imported at all: nothing about phones, for any week.
   await db.query('DELETE FROM rc_call_sync_state')
   assert.deepEqual((await figures()).history.map((w) => w.answered), [null, null, null, null])
@@ -309,7 +336,7 @@ test('sent to Juan once, however many times it runs, with the week’s figures a
   const [msg] = mail.sent
   assert.equal(msg.to, 'juan@camulaw.com')
   assert.equal(msg.subject, 'Campos Muños — Weekly digest, Nov 27 – Dec 3')
-  assert.equal(msg.idempotencyKey, 'weekly-digest:2026-11-27')
+  assert.equal(msg.idempotencyKey, 'weekly-digest:2026-11-27:juan@camulaw.com')
   assert.match(msg.text, /Website leads 6 \(last week 2 · 4-week average 1\)/)
   assert.match(msg.text, /First-time callers 4/)
   assert.match(msg.text, /Answered 4\n\s+Not answered 3\n\s+Not called back 1/)
@@ -368,14 +395,35 @@ test('a send cut off midway is taken up again, and goes out once', { skip: SKIP 
   await db.query("INSERT INTO weekly_digests (period_start, period_end, status, attempts, recipient, updated_at) VALUES ('2026-11-27', '2026-12-03', 'sending', 1, 'juan@camulaw.com', $1)", [NOW])
   assert.equal((await run(new Date(NOW.getTime() + 5 * MIN))).status, 'already', 'it may still be on its way')
   assert.equal((await run(new Date(NOW.getTime() + 16 * MIN))).status, 'sent')
+  assert.equal(mail.calls.length, 1)
   assert.equal(mail.sent.length, 1)
+  assert.deepEqual((await rows()).map((r) => [r.status, r.attempts]), [['sent', 2]])
+})
 
-  // The first attempt did reach the provider, and the figures moved since:
-  // the provider refuses the changed email under the same key. It went out.
-  await seed()
-  mail.queue.push({ ok: false, error: 'invalid_idempotent_request: this key was used with a different payload', transient: false })
-  assert.equal((await run()).status, 'sent')
-  assert.deepEqual((await rows()).map((r) => r.status), ['sent'])
+test('an email that went out but whose answer was lost is not sent again, even when the figures have moved', { skip: SKIP }, async () => {
+  mail.queue.push({ lost: true })
+  const first = await run()
+  assert.equal(first.status, 'failed')
+  assert.equal(first.final, false)
+  assert.equal(mail.sent.length, 1, 'it did reach Juan')
+  // Meanwhile B is called back, so a second email would not be the same one.
+  await addCall({ when: at('2026-12-04', 7, 5), number: B, direction: 'outbound' })
+  assert.equal((await run(new Date(NOW.getTime() + 11 * MIN))).status, 'sent', 'the provider’s refusal of the changed email means the first one went')
+  assert.equal(mail.calls.length, 2)
+  assert.equal(mail.sent.length, 1, 'one email, not two')
+  assert.deepEqual((await rows()).map((r) => [r.status, r.attempts, r.error]), [['sent', 2, null]])
+  assert.deepEqual((await events()).map((e) => e.action), ['digest.sent'])
+})
+
+test('the same refusal on a first attempt is a failure: nothing of ours went out', { skip: SKIP }, async () => {
+  // Someone else used this week's key (another service on the same email account).
+  mail.queue.push({ ok: false, error: 'invalid_idempotent_request: this key was used with a different email', transient: false })
+  const r = await run()
+  assert.equal(r.status, 'failed')
+  assert.equal(r.final, true)
+  assert.equal(mail.sent.length, 0)
+  assert.deepEqual((await rows()).map((x) => x.status), ['failed'], 'the week is not recorded as sent')
+  assert.deepEqual((await events()).map((e) => [e.action, e.outcome]), [['digest.failed', 'failed']])
 })
 
 test('nothing leaves a server that is not production, and the allowlist limits production too', { skip: SKIP }, async () => {
@@ -386,8 +434,16 @@ test('nothing leaves a server that is not production, and the allowlist limits p
   assert.equal(mail.calls.length, 0)
   assert.deepEqual(await rows(), [], 'a week that could not be sent is not used up')
   // Development, to the one test address.
-  assert.equal((await run(NOW, { NODE_ENV: 'development', REMINDER_EMAIL_ALLOWLIST: 'tech@camulaw.com', WEEKLY_DIGEST_TO: 'tech@camulaw.com' })).status, 'sent')
+  const DEV = { NODE_ENV: 'development', REMINDER_EMAIL_ALLOWLIST: 'tech@camulaw.com', WEEKLY_DIGEST_TO: 'tech@camulaw.com' }
+  assert.equal((await run(NOW, DEV)).status, 'sent')
   assert.equal(mail.sent[0].to, 'tech@camulaw.com')
+  // ...which does not use up the week for Juan, even on the same database:
+  // production still sends his, once.
+  assert.equal((await run()).status, 'sent')
+  assert.equal((await run(NOW, DEV)).status, 'already')
+  assert.equal((await run()).status, 'already')
+  assert.deepEqual(mail.sent.map((m) => m.to), ['tech@camulaw.com', 'juan@camulaw.com'])
+  assert.deepEqual((await rows()).map((r) => [r.recipient, r.status]), [['juan@camulaw.com', 'sent'], ['tech@camulaw.com', 'sent']])
 })
 
 test('the card’s state: on or off, who, when next, and the last one', { skip: SKIP }, async () => {
@@ -406,7 +462,25 @@ test('the card’s state: on or off, who, when next, and the last one', { skip: 
   assert.equal(on.nextDueAt.toISOString(), at('2026-12-11', 7).toISOString())
   assert.equal(on.last.week, '2026-11-27')
   assert.equal(on.last.status, 'sent')
+  assert.equal(on.last.willRetry, false)
   assert.equal(new Date(on.last.sentAt).toISOString(), NOW.toISOString())
+  // A development machine's send to its test address is not shown as Juan's.
+  assert.equal((await digestStatus(db, { env: { ...ON, WEEKLY_DIGEST_TO: 'tech@camulaw.com' }, now: NOW })).last, null)
+
+  // Not sent yet, and still to be tried; then out of attempts.
+  await seed()
+  mail.queue.push({ ok: false, error: 'application_error: down', transient: true })
+  await run()
+  const env = { ...ON, RESEND_API_KEY: 're_test_key' }
+  const retrying = (await digestStatus(db, { env, now: new Date(NOW.getTime() + MIN) })).last
+  assert.deepEqual([retrying.status, retrying.willRetry], ['failed', true])
+  assert.equal((await digestStatus(db, { env, now: at('2026-12-06', 12) })).last.willRetry, false, 'the week is no longer due')
+  await db.query('UPDATE weekly_digests SET attempts = $1', [MAX_ATTEMPTS])
+  assert.equal((await digestStatus(db, { env, now: new Date(NOW.getTime() + MIN) })).last.willRetry, false)
+  // Cut off on its last attempt: nothing will take it up again, so it is not "being sent".
+  await db.query("UPDATE weekly_digests SET status = 'sending', updated_at = $1", [NOW])
+  assert.equal((await digestStatus(db, { env, now: new Date(NOW.getTime() + 5 * MIN) })).last.status, 'sending')
+  assert.equal((await digestStatus(db, { env, now: new Date(NOW.getTime() + 20 * MIN) })).last.status, 'failed')
 })
 
 // --- the administrator's card, over HTTP -------------------------------------------------

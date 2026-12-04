@@ -143,6 +143,17 @@ test('a figure the data cannot support is left out and named, never shown as zer
   assert.match(flat(html), /Nov 6 – Nov 12 13 – – –/)
 })
 
+test('only the busiest campaigns are named, and a long tag is cut', () => {
+  const many = Array.from({ length: 9 }, (_, i) => ({ label: `source${i} · campaign-${i}`, count: 9 - i }))
+  const long = 'x'.repeat(200)
+  const { text, html } = renderDigest({ ...FULL, leads: { ...FULL.leads, byCampaign: [{ label: long, count: 20 }, ...many, { label: null, count: 4 }] } }, { env: ENV })
+  // The long one and the five busiest of the rest; the other four (4 + 3 + 2 + 1) on one line.
+  assert.match(text, /source4 · campaign-4 5\n\s+Other campaigns 10\n\s+No campaign link 4/)
+  assert.doesNotMatch(text, /source5/)
+  assert.match(text, new RegExp(`\\s${'x'.repeat(59)}… 20\\n`))
+  assert.ok(!html.includes('x'.repeat(60)), 'no tag longer than 60 characters reaches the email')
+})
+
 test('text an outsider typed into a campaign link is escaped', () => {
   const { html } = renderDigest({ ...FULL, leads: { ...FULL.leads, byCampaign: [{ label: '<img src=x onerror=alert(1)> · "x"', count: 1 }] } }, { env: ENV })
   assert.doesNotMatch(html, /<img/)

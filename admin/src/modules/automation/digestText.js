@@ -45,7 +45,7 @@ export function digestCardText(status, lang = 'en') {
     last: !last ? t('dg.last_none')
       : last.status === 'sent' ? t('dg.last_sent', { week, when: digestWhen(last.sentAt || last.at, lang) })
         : last.status === 'sending' ? t('dg.last_sending', { week })
-          : t('dg.last_failed', { week }),
+          : t(last.willRetry ? 'dg.last_retrying' : 'dg.last_failed', { week }),
     lastTone: last?.status === 'failed' ? 'warn' : 'plain',
   }
 }
