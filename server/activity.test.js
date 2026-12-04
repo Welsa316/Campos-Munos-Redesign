@@ -104,6 +104,7 @@ test('every route that changes something has a name in the activity log', async 
   const { createRemindersRouter } = await import('./routes/reminders.js')
   const { createAutomationRouter } = await import('./routes/automation.js')
   const { createColorsRouter } = await import('./routes/colors.js')
+  const { createDigestRouter } = await import('./routes/digest.js')
   const submissions = (await import('./routes/submissions.js')).default
   const auth = (await import('./routes/auth.js')).default
   const { routePattern } = await import('./activity/recorder.js')
@@ -122,6 +123,7 @@ test('every route that changes something has a name in the activity log', async 
     ...routesOf(createRemindersRouter(), '/api/reminders'),
     ...routesOf(createColorsRouter(), '/api/colors'),
     ...routesOf(createAutomationRouter({ env: {} }), '/api/automation'),
+    ...routesOf(createDigestRouter({ env: {} }), '/api/digest'),
     ...routesOf(submissions, '/api/submissions'),
     ...routesOf(auth, '/api/auth'),
   ]

@@ -16,6 +16,7 @@ import { applyContactsSchema } from './contactsSchema.js'
 import { applyTestChannelSchema } from './testChannelSchema.js'
 import { applyRemindersSchema } from './remindersSchema.js'
 import { applyAutomationSchema } from './automationSchema.js'
+import { applyDigestSchema } from './digestSchema.js'
 import { applyColorsSchema } from './colorsSchema.js'
 
 async function migrate() {
@@ -208,6 +209,8 @@ async function migrate() {
     // Entry colours on callers, leads and reminders (db/colorsSchema.js).
     // Needs admin_users.
     await applyColorsSchema(client)
+    // The weekly digest's record of what was sent (db/digestSchema.js).
+    await applyDigestSchema(client)
     logger.info('Migration complete — tables created.')
   } finally {
     client.release()

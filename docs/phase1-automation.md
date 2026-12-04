@@ -32,7 +32,8 @@ client data goes to any AI provider.
 its scheduler, the automatic monday.com payment-status sync, automatic
 payment reminders, and the management digest. The file import, Monday's
 preview/apply, and payment reminders (every one approved by a person) work as
-before. See `DEFERRED.md`.
+before. See `DEFERRED.md`. (The digest was built later, on its own timer and
+switch, apart from this worker: `docs/weekly-digest.md`.)
 
 ## 2. Architecture
 

@@ -235,6 +235,37 @@ if (automationWanted && !automationBlocked) {
   logger.info('Automation worker off (AUTOMATION_ENABLED is not true)')
 }
 
+// The weekly digest to Juan (server/digest/, docs/weekly-digest.md): due
+// Friday at 7:00 AM New Orleans time, sent once, from this process alone.
+// Its own timer, apart from the automation worker above, so it can be on
+// while every automation is off. OFF unless WEEKLY_DIGEST_ENABLED is exactly
+// 'true'; outside production it reaches only REMINDER_EMAIL_ALLOWLIST. The
+// timer always runs: a run with the switch off returns before it reads
+// anything. Safe with several instances (the week's row is claimed first).
+{
+  const { runWeeklyDigest, digestMailer } = await import('./digest/worker.js')
+  const mailer = digestMailer(process.env)
+  let running = false
+  let lastSkip = null
+  const runDigest = async () => {
+    if (running) return
+    running = true
+    try {
+      const r = await runWeeklyDigest(getPool(), { env: process.env, mailer, log: logger })
+      if (r.status === 'sent') logger.info({ week: r.week }, 'Weekly digest sent')
+      else if (r.status === 'failed') logger.warn({ week: r.week, error: r.error, final: r.final }, 'Weekly digest was not sent')
+      // Said once per reason, not every five minutes of the day it is due.
+      else if (r.status === 'skipped' && r.reason !== lastSkip) logger.warn({ reason: r.reason }, 'Weekly digest is due but cannot be sent from this service')
+      lastSkip = r.status === 'skipped' ? r.reason : null
+    } catch (err) {
+      logger.warn({ err: { name: err?.name, code: err?.code, message: err?.message } }, 'Weekly digest run failed')
+    } finally {
+      running = false
+    }
+  }
+  schedule(runDigest, 45 * 1000, 5 * 60 * 1000)
+}
+
 // Test automation mode (server/testChannel/automation.js): the lead
 // automation rehearsed on the administrator's test forms. Separate from the
 // worker above and from every production switch: it reads and writes the

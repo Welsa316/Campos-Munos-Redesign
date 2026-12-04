@@ -471,7 +471,7 @@ export const businessHoursSql = (col) =>
 // answered by the people it was offered to, the caller hung up first, or
 // voicemail. A call the evidence cannot settle ('unknown') is never counted
 // as missed.
-const UNANSWERED_SQL = (col) => `${col} IN (${UNANSWERED_CLASSES.map((c) => `'${c}'`).join(', ')})`
+export const UNANSWERED_SQL = (col) => `${col} IN (${UNANSWERED_CLASSES.map((c) => `'${c}'`).join(', ')})`
 
 // Dealt with (Calls → Handled, and "Handled today" when given a since): an
 // unanswered call marked handled, or closed by a connected callback or a
@@ -494,7 +494,7 @@ const RETURNED_SQL = `EXISTS (
 // Staff marked it as needing no callback, on its own or by its number
 // (callExclusions.js). It stays in the log but leaves every missed count.
 // A mark on any record of the call counts.
-const EXCLUDED_SQL = `(EXISTS (SELECT 1 FROM rc_call_exclusions x JOIN rc_calls d ON d.id = x.call_id WHERE d.call_key = c.call_key)
+export const EXCLUDED_SQL = `(EXISTS (SELECT 1 FROM rc_call_exclusions x JOIN rc_calls d ON d.id = x.call_id WHERE d.call_key = c.call_key)
   OR (c.counterpart_key <> '' AND EXISTS (SELECT 1 FROM rc_ignored_numbers ig WHERE ig.counterpart_key = c.counterpart_key)))`
 
 /**

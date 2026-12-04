@@ -61,6 +61,9 @@ export const ACTIONS = {
   'POST /api/automation/spam/apply': { key: 'automation.spam_applied', label: 'Ran the vendor rules over new leads' },
   'POST /api/automation/sms/check': { key: 'automation.sms_checked', label: 'Checked whether RingCentral can send text messages' },
 
+  // The weekly digest (administrator): only the test send changes anything
+  'POST /api/digest/test': { key: 'digest.test_sent', label: 'Sent themselves a test of the weekly digest' },
+
   // Test channel (administrator only): test forms kept out of the inbox
   'POST /api/test-channel/link': { key: 'test_channel.link', label: 'Made a test link for the website forms' },
   'DELETE /api/test-channel/:id': { key: 'test_channel.removed', label: 'Removed a test form', entity: 'test_form' },
