@@ -23,6 +23,21 @@ export const SECTIONS = {
 
 export const UPDATES = [
   {
+    id: 'weekly-digest',
+    // Placeholder until it goes live: set to the merge time.
+    at: '2026-12-04T12:00:00Z',
+    section: 'admin',
+    any: ['integrations.view'],
+    title: 'A weekly digest for Juan',
+    summary: 'The portal can now email Juan a summary every Friday at 7:00 AM: the week’s website leads and calls, beside the weeks before. It is off until it is switched on.',
+    points: [
+      'Find it in Automation, in the Weekly digest card: whether it is on, who it goes to, when the next one is due and what happened to the last one.',
+      'Preview shows the email for the latest finished week, with the figures as they are now. Send a test to me emails you the same thing, marked [TEST]. Both work while it is off.',
+      'It holds counts only: no client’s name, number or message. The phone figures are counted the way the Calls page counts them.',
+      'To switch it on, set WEEKLY_DIGEST_ENABLED=true on the API service. It goes to juan@camulaw.com unless WEEKLY_DIGEST_TO says otherwise.',
+    ],
+  },
+  {
     id: 'lead-campaign-link',
     at: '2026-11-23T22:40:00Z',
     section: 'messages',

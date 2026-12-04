@@ -79,6 +79,9 @@
             </ul>
           </section>
 
+          <!-- The weekly digest to Juan: its own switch and timer, apart from the worker above. -->
+          <DigestCard />
+
           <AutomationSettings :health="health" @saved="onSaved" />
 
           <!-- Who gets no automatic messages. -->
@@ -120,6 +123,7 @@ import PortalHeader from '../../components/portal/PortalHeader.vue'
 import FaIcon from '../../components/FaIcon.vue'
 import LoadError from '../../components/LoadError.vue'
 import AutomationSettings from './AutomationSettings.vue'
+import DigestCard from './DigestCard.vue'
 import { useApi } from '../../composables/useApi.js'
 import { flagChip, flagWhy, jobLabel, reasonText, MESSAGE_REASONS } from './automationText.js'
 import { useT } from '../../i18n/translator.js'
