@@ -34,6 +34,8 @@ export const DIGEST_EMAIL = Object.freeze({
 const num = (v) => (v == null ? '–' : String(v))
 const compare = (previous, average) => [previous == null ? null : `last week ${previous}`, average == null ? null : `4-week average ${Math.round(average)}`].filter(Boolean).join(' · ')
 const item = (label, value, hint = null) => ({ label, value: num(value), hint })
+// Most first; equal counts in the order a reader would look them up.
+const byCountThenLabel = (items) => [...items].sort((a, b) => Number(b.value) - Number(a.value) || a.label.localeCompare(b.label))
 
 /** What the email says, independent of how it is laid out. */
 export function digestModel(f) {
@@ -50,7 +52,7 @@ export function digestModel(f) {
 
   const sections = []
   sections.push(leads.total
-    ? { title: 'What they asked about', items: leads.byType.map((t) => item(TYPE_LABELS[t.key] || t.key, t.count)) }
+    ? { title: 'What they asked about', items: byCountThenLabel(leads.byType.map((t) => item(TYPE_LABELS[t.key] || t.key, t.count))) }
     : { title: 'What they asked about', note: 'No website leads this week.' })
   if (leads.total) sections.push({ title: 'Where they came from', items: leads.byCampaign.map((c) => item(c.label || 'No campaign link', c.count)) })
 

@@ -107,6 +107,11 @@ test('the email says the week, each figure under the portal’s own label, and l
   assert.match(renderDigest(FULL, { env: ENV, test: true }).subject, /^\[TEST\] /)
 })
 
+test('consultation types with the same count are in the order of their names', () => {
+  const { text } = renderDigest({ ...FULL, leads: { ...FULL.leads, byType: [{ key: 'asilo', count: 2 }, { key: 'other', count: 1 }, { key: 'peticionesFamiliares', count: 1 }, { key: 'ciudadania', count: 1 }] } }, { env: ENV })
+  assert.match(text, /Asylum 2\n\s+Citizenship 1\n\s+Family Petitions 1\n\s+Not sure \/ Other 1/)
+})
+
 test('a week with nothing in it says so instead of leaving blanks', () => {
   const empty = {
     ...FULL,
