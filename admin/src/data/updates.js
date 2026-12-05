@@ -24,8 +24,7 @@ export const SECTIONS = {
 export const UPDATES = [
   {
     id: 'whatsapp-files-search-labels',
-    // Placeholder until the deploy: set to the go-live time when this merges.
-    at: '2026-12-05T07:00:00Z',
+    at: '2026-12-05T06:26:00Z',
     section: 'whatsapp',
     any: ['whatsapp.view'],
     title: 'WhatsApp: photos, voice notes, documents, search and labels',
