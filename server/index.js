@@ -12,6 +12,7 @@ import { purgeExpiredUploads } from './billing/importService.js'
 import { purgeActivity, ACTIVITY_RETENTION_DAYS } from './activity/recorder.js'
 import { startReminderScheduler } from './billing/scheduler.js'
 import { sweepPendingReplies } from './whatsapp/inbox.js'
+import { copyMediaSoon, purgeUnsentUploads } from './whatsapp/media.js'
 import logger from './logger.js'
 import { emailConfigProblems } from './utils/emailConfig.js'
 import { pushConfig } from './push/config.js'
@@ -135,6 +136,21 @@ async function sweepReplies() {
   }
 }
 schedule(sweepReplies, 2 * 60 * 1000, 5 * 60 * 1000)
+
+// Photos, voice notes and documents clients send are copied from Meta as
+// they arrive (routes/whatsapp.js); this catches up what a first try missed
+// and what arrived before the portal kept files. Files staff attached and
+// never sent are removed after an hour.
+async function copyWhatsAppFiles() {
+  await copyMediaSoon(getPool(), { log: logger })
+  try {
+    const n = await purgeUnsentUploads(getPool())
+    if (n) logger.info({ files: n }, 'Unsent WhatsApp attachments removed')
+  } catch (err) {
+    logger.warn({ err: err.message }, 'Unsent WhatsApp attachment purge failed')
+  }
+}
+schedule(copyWhatsAppFiles, 45 * 1000, 3 * 60 * 1000)
 
 // Payment reminders: drafts + sending of approved reminders (never unapproved).
 startReminderScheduler({ pool: getPool(), env: process.env, log: logger })

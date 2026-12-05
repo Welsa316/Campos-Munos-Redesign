@@ -117,6 +117,63 @@ export const STAFF_SCHEMA_SQL = `
   -- A reply deleted from the portal: its text is emptied and it is no
   -- longer shown. The client still has it.
   ALTER TABLE wa_outbound_messages ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
+  -- 'text', or what was attached: 'image' or 'document' (the file is in wa_media).
+  ALTER TABLE wa_outbound_messages ADD COLUMN IF NOT EXISTS message_type VARCHAR(10) NOT NULL DEFAULT 'text';
+
+  -- Photos, voice notes and documents (server/whatsapp/media.js). Meta keeps
+  -- a client's file for a limited time, so it is copied here as it arrives.
+  -- A row belongs to the message a client sent (event_id), to a reply staff
+  -- sent (outbound_id), or to neither yet: a file someone attached and has
+  -- not sent (uploaded_by; removed after an hour). Deleting a message or a
+  -- chat removes the file with it.
+  CREATE TABLE IF NOT EXISTS wa_media (
+    id BIGSERIAL PRIMARY KEY,
+    event_id INTEGER UNIQUE REFERENCES whatsapp_events(id) ON DELETE CASCADE,
+    outbound_id BIGINT UNIQUE REFERENCES wa_outbound_messages(id) ON DELETE CASCADE,
+    uploaded_by INTEGER REFERENCES admin_users(id) ON DELETE SET NULL,
+    kind VARCHAR(10) NOT NULL CHECK (kind IN ('image', 'audio', 'video', 'document', 'sticker')),
+    mime_type TEXT,
+    filename TEXT,
+    voice BOOLEAN NOT NULL DEFAULT FALSE,
+    byte_size INTEGER,
+    bytes BYTEA,
+    -- pending: not copied yet. stored: bytes are here. too_large: over the
+    -- portal's limit, never copied. failed: Meta no longer has it, or five
+    -- tries did not get it.
+    status VARCHAR(10) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'stored', 'too_large', 'failed')),
+    attempts INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CHECK (event_id IS NULL OR outbound_id IS NULL)
+  );
+  CREATE INDEX IF NOT EXISTS idx_wa_media_pending ON wa_media(status) WHERE status = 'pending';
+
+  -- The name staff saved for a number, shown before the client's name on
+  -- file and the name they set in WhatsApp. It goes with the chat when the
+  -- chat is deleted.
+  ALTER TABLE wa_conversations ADD COLUMN IF NOT EXISTS saved_name TEXT;
+  ALTER TABLE wa_conversations ADD COLUMN IF NOT EXISTS saved_name_by INTEGER REFERENCES admin_users(id) ON DELETE SET NULL;
+  ALTER TABLE wa_conversations ADD COLUMN IF NOT EXISTS saved_name_at TIMESTAMPTZ;
+
+  -- Labels the firm makes for its chats ("Waiting on documents"). The
+  -- colour is one of the keys in server/whatsapp/labels.js.
+  CREATE TABLE IF NOT EXISTS wa_labels (
+    id SERIAL PRIMARY KEY,
+    name TEXT NOT NULL,
+    color VARCHAR(12) NOT NULL DEFAULT 'gray',
+    created_by INTEGER REFERENCES admin_users(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_wa_labels_name ON wa_labels (lower(name));
+  CREATE TABLE IF NOT EXISTS wa_conversation_labels (
+    conversation_id BIGINT NOT NULL REFERENCES wa_conversations(id) ON DELETE CASCADE,
+    label_id INTEGER NOT NULL REFERENCES wa_labels(id) ON DELETE CASCADE,
+    added_by INTEGER REFERENCES admin_users(id) ON DELETE SET NULL,
+    added_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (conversation_id, label_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_wa_conversation_labels_label ON wa_conversation_labels(label_id);
 
   -- Activity log (server/activity/): every change made in the portal or with
   -- scripts/staff.js, by whom and when, including attempts that were refused

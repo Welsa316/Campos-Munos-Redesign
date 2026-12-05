@@ -24,6 +24,8 @@ import { whatsappSendingEnabled } from '../billing/providers/whatsapp/index.js'
 import { displayName, accountsWith } from '../auth/account.js'
 import inTransaction from '../db/transaction.js'
 import { hiddenSql, firmNumberSql, waKeySql } from './hiddenSql.js'
+import { mediaJson } from './media.js'
+import { MAX_CAPTION_LENGTH } from '../billing/providers/whatsapp/meta.js'
 
 export const WINDOW_HOURS = 24
 export const MAX_NOTE_LENGTH = 2000
@@ -41,8 +43,11 @@ export class InboxError extends Error {
 // Text of an inbound message as staff should read it.
 const INBOUND_TEXT_SQL = `COALESCE(e.payload->'text'->>'body', e.payload->'button'->>'text',
   e.payload->'interactive'->'button_reply'->>'title', e.payload->'interactive'->'list_reply'->>'title',
-  e.payload->'image'->>'caption', e.payload->'document'->>'caption')`
+  e.payload->'image'->>'caption', e.payload->'document'->>'caption', e.payload->'video'->>'caption')`
 const AT_SQL = 'COALESCE(e.event_timestamp, e.received_at)'
+// A message's file, as mediaJson() reads it (never the bytes).
+const MEDIA_COLS = `md.id AS media_id, md.kind AS media_kind, md.status AS media_status, md.mime_type AS media_mime,
+  md.filename AS media_filename, md.byte_size AS media_size, md.voice AS media_voice`
 const NAME_SQL = (alias) => `COALESCE(NULLIF(TRIM(${alias}.display_name), ''), split_part(${alias}.email, '@', 1))`
 
 const VIEWS = {
@@ -52,19 +57,79 @@ const VIEWS = {
   closed: "c.status = 'closed'",
 }
 
+// Search ignores case and accents: staff type "munoz" for "Muñoz".
+const ACCENTED = 'áàäâãéèëêíìïîóòöôõúùüûñç'
+const PLAIN = 'aaaaaeeeeiiiiooooouuuunc'
+// Capitals are listed too: lower() leaves accented capitals alone in a
+// database whose locale is C.
+const FOLD_SQL = (expr) => `translate(lower(${expr}), '${ACCENTED}${ACCENTED.toUpperCase()}', '${PLAIN}${PLAIN}')`
+export const foldText = (text) => String(text ?? '').toLowerCase().replace(/[áàäâãéèëêíìïîóòöôõúùüûñç]/g, (ch) => PLAIN[ACCENTED.indexOf(ch)])
+export const MAX_SEARCH_LENGTH = 80
+const LABELS_SQL = `(SELECT json_agg(json_build_object('id', l.id, 'name', l.name, 'color', l.color) ORDER BY lower(l.name))
+  FROM wa_conversation_labels cl JOIN wa_labels l ON l.id = cl.label_id WHERE cl.conversation_id = c.id)`
+
+/** The words around the first place a search matched, for the list. */
+function snippetAround(body, folded) {
+  const text = String(body ?? '').replace(/\s+/g, ' ')
+  const at = foldText(text).indexOf(folded)
+  if (at < 0) return text.slice(0, 140)
+  const start = Math.max(0, at - 40)
+  return `${start > 0 ? '…' : ''}${text.slice(start, at + folded.length + 80)}`
+}
+
 // Every number that has written to the firm has a conversation row, created
 // when its first message is stored (db/whatsappEvents.js). Listing only reads.
 // A number kept out of the portal (hiddenSql.js) can still have a row from
 // before it was marked in Calls: it is not listed and cannot be opened.
-export async function listConversations(db, { view = 'open', accountId }) {
-  const where = VIEWS[view] || VIEWS.open
+//
+// q searches every chat, open or closed, whatever the view: names (saved, on
+// file, and the one set in WhatsApp), the number, and what any message said.
+// labelId keeps the chats that carry that label.
+export async function listConversations(db, { view = 'open', accountId, q = '', labelId = null, now = new Date() }) {
+  const term = typeof q === 'string' ? q.replace(/\s+/g, ' ').trim().slice(0, MAX_SEARCH_LENGTH) : ''
+  const folded = foldText(term)
+
+  const namesByPhone = new Map()
+  for (const k of (await db.query(
+    `SELECT k.phone_e164, bc.display_name FROM billing_client_contacts k
+       JOIN billing_clients bc ON bc.id = k.client_id WHERE k.phone_e164 IS NOT NULL AND bc.display_name IS NOT NULL`
+  )).rows) namesByPhone.set(k.phone_e164, [...(namesByPhone.get(k.phone_e164) || []), k.display_name])
+  const clientNames = (waId) => [...new Set(phoneVariants(waId).flatMap((v) => namesByPhone.get(v) || []))].sort().join(', ') || null
+
+  const params = []
+  const param = (value) => `$${params.push(value)}`
+  const filters = []
+  let like = null
+  if (term) {
+    // LIKE with the person's own % and _ taken literally.
+    like = param(`%${folded.replace(/[\\%_]/g, '\\$&')}%`)
+    const digits = term.replace(/\D/g, '')
+    // Numbers of clients on file whose name matches, in every form WhatsApp
+    // may report them (phoneVariants is its own inverse).
+    const namedPhones = [...namesByPhone].filter(([, names]) => names.some((n) => foldText(n).includes(folded))).flatMap(([phone]) => phoneVariants(phone))
+    filters.push(`(
+      ${FOLD_SQL("COALESCE(c.saved_name, '')")} LIKE ${like}
+      OR c.wa_id = ANY(${param(namedPhones)})
+      ${digits.length >= 3 ? `OR c.wa_id LIKE ${param(`%${digits}%`)}` : ''}
+      OR EXISTS (SELECT 1 FROM whatsapp_events e WHERE e.from_wa_id = c.wa_id AND e.deleted_at IS NULL
+                  AND (${FOLD_SQL("COALESCE(e.contact_name, '')")} LIKE ${like} OR ${FOLD_SQL("COALESCE(e.payload->'document'->>'filename', '')")} LIKE ${like}))
+      OR EXISTS (SELECT 1 FROM timeline t WHERE t.conversation_id = c.id AND ${FOLD_SQL("COALESCE(t.body, '')")} LIKE ${like})
+    )`)
+  } else {
+    filters.push(view === 'mine' ? `c.status = 'open' AND c.assigned_to = ${param(accountId)}` : (VIEWS[view] || VIEWS.open))
+  }
+  if (labelId != null) filters.push(`EXISTS (SELECT 1 FROM wa_conversation_labels x WHERE x.conversation_id = c.id AND x.label_id = ${param(labelId)})`)
+  const matchSql = term
+    ? `(SELECT t.body FROM timeline t WHERE t.conversation_id = c.id AND ${FOLD_SQL("COALESCE(t.body, '')")} LIKE ${like} ORDER BY t.at DESC LIMIT 1)`
+    : 'NULL'
+
   const { rows } = await db.query(
     `WITH timeline AS (
        SELECT c.id AS conversation_id, ${AT_SQL} AS at, 'in' AS direction, ${INBOUND_TEXT_SQL} AS body, e.message_type
          FROM whatsapp_events e JOIN wa_conversations c ON c.wa_id = e.from_wa_id
         WHERE e.kind = 'message' AND e.deleted_at IS NULL
        UNION ALL
-       SELECT o.conversation_id, o.created_at, 'out', o.body, 'text' FROM wa_outbound_messages o
+       SELECT o.conversation_id, o.created_at, 'out', NULLIF(o.body, ''), o.message_type FROM wa_outbound_messages o
         WHERE o.status <> 'failed' AND o.deleted_at IS NULL
        UNION ALL
        SELECT c.id, m.created_at, 'out', r.preview, 'reminder'
@@ -75,36 +140,41 @@ export async function listConversations(db, { view = 'open', accountId }) {
        SELECT DISTINCT ON (conversation_id) conversation_id, at, direction, body, message_type
          FROM timeline ORDER BY conversation_id, at DESC
      )
-     SELECT c.id, c.wa_id, c.status, c.assigned_to, ${NAME_SQL('u')} AS assigned_name,
+     SELECT c.id, c.wa_id, c.status, c.assigned_to, c.saved_name, ${NAME_SQL('u')} AS assigned_name,
             l.at AS last_at, l.direction AS last_direction, LEFT(l.body, 140) AS preview, l.message_type AS last_type,
+            (SELECT MAX(t.at) FROM timeline t WHERE t.conversation_id = c.id AND t.direction = 'in') AS last_in_at,
+            ${matchSql} AS match_body, ${LABELS_SQL} AS labels,
             (SELECT e.contact_name FROM whatsapp_events e WHERE e.from_wa_id = c.wa_id AND e.contact_name IS NOT NULL AND e.deleted_at IS NULL
               ORDER BY e.received_at DESC LIMIT 1) AS profile_name
        FROM wa_conversations c
        LEFT JOIN last l ON l.conversation_id = c.id
        LEFT JOIN admin_users u ON u.id = c.assigned_to
-      WHERE ${where} AND NOT ${hiddenSql('c.wa_id')}
+      WHERE ${filters.join(' AND ')} AND NOT ${hiddenSql('c.wa_id')}
       ORDER BY l.at DESC NULLS LAST, c.id DESC
       LIMIT 200`,
-    view === 'mine' ? [accountId] : []
+    params
   )
-  const namesByPhone = new Map()
-  for (const k of (await db.query(
-    `SELECT k.phone_e164, bc.display_name FROM billing_client_contacts k
-       JOIN billing_clients bc ON bc.id = k.client_id WHERE k.phone_e164 IS NOT NULL AND bc.display_name IS NOT NULL`
-  )).rows) namesByPhone.set(k.phone_e164, [...(namesByPhone.get(k.phone_e164) || []), k.display_name])
-  const clientNames = (waId) => [...new Set(phoneVariants(waId).flatMap((v) => namesByPhone.get(v) || []))].sort().join(', ') || null
+  const windowMs = WINDOW_HOURS * 3600 * 1000
   return rows.map((r) => ({
     id: Number(r.id),
     phone: r.wa_id,
-    name: clientNames(r.wa_id) || r.profile_name || null,
+    name: r.saved_name || clientNames(r.wa_id) || r.profile_name || null,
     profileName: r.profile_name,
     status: r.status,
     assignee: r.assigned_to ? { id: r.assigned_to, name: r.assigned_name } : null,
+    labels: r.labels || [],
     lastAt: r.last_at,
     lastDirection: r.last_direction,
     preview: r.preview ?? (r.last_type && r.last_type !== 'text' ? `[${r.last_type}]` : null),
+    // A photo or a file with no words: the list names what it is.
+    previewType: r.preview == null && r.last_type && r.last_type !== 'text' ? r.last_type : null,
+    // Search: the words around the match, when a message is what matched.
+    match: r.match_body ? snippetAround(r.match_body, folded) : null,
     // The client spoke last: someone owes them an answer.
     needsReply: r.last_direction === 'in' && r.status === 'open',
+    // The client wrote in the last 24 hours, so WhatsApp lets the firm
+    // write. (Sending checks again, and checks consent.)
+    windowOpen: Boolean(r.last_in_at && now.getTime() - new Date(r.last_in_at).getTime() < windowMs),
   }))
 }
 
@@ -143,20 +213,25 @@ export async function replyBlocker(db, waId, { env = process.env, now = new Date
 }
 
 const STATUS_RANK = { sent: 1, delivered: 2, read: 3 }
+// A message's key as getConversation returns it: in-12, out-3, rem-7.
+const MESSAGE_KEY_RE = /^(in|out|rem)-([1-9]\d{0,17})$/
+const MEDIA_TYPES = new Set(['image', 'audio', 'video', 'document', 'sticker'])
 
 export async function getConversation(db, id, { canSeeBilling = false, env = process.env, now = new Date() } = {}) {
   const c = await loadConversation(db, id)
   const variants = phoneVariants(c.wa_id)
-  const [inbound, outbound, reminders, notes, clients, profile] = await Promise.all([
+  const [inbound, outbound, reminders, notes, clients, profile, labels] = await Promise.all([
     db.query(
-      `SELECT e.id, ${AT_SQL} AS at, ${INBOUND_TEXT_SQL} AS body, e.message_type
-         FROM whatsapp_events e WHERE e.kind = 'message' AND e.from_wa_id = $1 AND e.deleted_at IS NULL ORDER BY at`, [c.wa_id]
+      `SELECT e.id, ${AT_SQL} AS at, ${INBOUND_TEXT_SQL} AS body, e.message_type, ${MEDIA_COLS}
+         FROM whatsapp_events e LEFT JOIN wa_media md ON md.event_id = e.id
+        WHERE e.kind = 'message' AND e.from_wa_id = $1 AND e.deleted_at IS NULL ORDER BY at`, [c.wa_id]
     ),
     db.query(
-      `SELECT o.id, o.created_at AS at, o.body, o.status, o.simulated, o.error_message, o.provider_message_id,
-              ${NAME_SQL('u')} AS by_name,
+      `SELECT o.id, o.created_at AS at, o.body, o.status, o.simulated, o.error_message, o.provider_message_id, o.message_type,
+              ${NAME_SQL('u')} AS by_name, ${MEDIA_COLS},
               (SELECT array_agg(DISTINCT e.status) FROM whatsapp_events e WHERE e.kind = 'status' AND e.wa_message_id = o.provider_message_id) AS receipts
          FROM wa_outbound_messages o LEFT JOIN admin_users u ON u.id = o.sent_by
+         LEFT JOIN wa_media md ON md.outbound_id = o.id
         WHERE o.conversation_id = $1 AND o.deleted_at IS NULL ORDER BY o.created_at`, [id]
     ),
     db.query(
@@ -178,19 +253,27 @@ export async function getConversation(db, id, { canSeeBilling = false, env = pro
     db.query(
       `SELECT contact_name FROM whatsapp_events WHERE from_wa_id = $1 AND contact_name IS NOT NULL AND deleted_at IS NULL ORDER BY received_at DESC LIMIT 1`, [c.wa_id]
     ),
+    db.query(
+      `SELECT l.id, l.name, l.color FROM wa_conversation_labels cl JOIN wa_labels l ON l.id = cl.label_id
+        WHERE cl.conversation_id = $1 ORDER BY lower(l.name)`, [id]
+    ),
   ])
 
   const messages = [
     ...inbound.rows.map((m) => ({
       key: `in-${m.id}`, direction: 'in', kind: 'client', at: m.at,
       body: m.body ?? null, mediaType: m.body == null ? m.message_type : null,
+      // A photo, voice note or document: what the thread needs to show it.
+      // 'pending' until the portal has copied it from WhatsApp.
+      media: mediaJson(m) ?? (MEDIA_TYPES.has(m.message_type) ? { id: null, kind: m.message_type, status: 'pending' } : null),
     })),
     ...outbound.rows.map((m) => {
       // The furthest receipt Meta reported; our own status until one arrives.
       const best = (m.receipts || []).filter((s) => STATUS_RANK[s]).sort((a, b) => STATUS_RANK[b] - STATUS_RANK[a])[0]
       const failedReceipt = (m.receipts || []).includes('failed')
       return {
-        key: `out-${m.id}`, direction: 'out', kind: 'staff', at: m.at, body: m.body, by: m.by_name,
+        key: `out-${m.id}`, direction: 'out', kind: 'staff', at: m.at, body: m.body || null, by: m.by_name,
+        mediaType: !m.body && m.message_type !== 'text' ? m.message_type : null, media: mediaJson(m),
         status: failedReceipt ? 'failed' : (m.status === 'sent' && best ? best : m.status),
         simulated: m.simulated, error: m.error_message,
       }
@@ -224,6 +307,9 @@ export async function getConversation(db, id, { canSeeBilling = false, env = pro
     id: Number(c.id),
     phone: c.wa_id,
     profileName: profile.rows[0]?.contact_name ?? null,
+    // The name staff saved for this number, when they have.
+    savedName: c.saved_name ?? null,
+    labels: labels.rows,
     status: c.status,
     assignee,
     assignedAt: c.assigned_at,
@@ -239,10 +325,17 @@ export async function getConversation(db, id, { canSeeBilling = false, env = pro
   }
 }
 
-export async function sendReply(db, provider, { conversationId, body, clientKey, account, env = process.env, now = new Date(), log } = {}) {
+/**
+ * Send a reply: text, or a file attached with saveUpload (mediaId) with the
+ * text as its caption.
+ */
+export async function sendReply(db, provider, { conversationId, body, clientKey, mediaId = null, account, env = process.env, now = new Date(), log } = {}) {
   const text = typeof body === 'string' ? body.trim() : ''
-  if (!text) throw new InboxError('Write a message first')
+  const withFile = mediaId != null
+  if (withFile && !(Number.isInteger(mediaId) && mediaId > 0)) throw new InboxError('Invalid attachment')
+  if (!text && !withFile) throw new InboxError('Write a message first')
   if (text.length > MAX_REPLY_LENGTH) throw new InboxError(`A WhatsApp message can be at most ${MAX_REPLY_LENGTH} characters`)
+  if (withFile && text.length > MAX_CAPTION_LENGTH) throw new InboxError(`The text sent with a file can be at most ${MAX_CAPTION_LENGTH} characters. Send the rest as its own message.`)
   if (typeof clientKey !== 'string' || !CLIENT_KEY_RE.test(clientKey)) throw new InboxError('Missing or invalid clientKey')
   const c = await loadConversation(db, conversationId)
 
@@ -255,12 +348,34 @@ export async function sendReply(db, provider, { conversationId, body, clientKey,
   const blocker = await replyBlocker(db, c.wa_id, { env, now })
   if (blocker) throw new InboxError(blocker.message, 409, blocker.code)
 
-  const inserted = (await db.query(
-    `INSERT INTO wa_outbound_messages (conversation_id, body, sent_by, idempotency_key, provider_mode, simulated, status)
-     VALUES ($1, $2, $3, $4, $5, $6, 'pending')
-     ON CONFLICT (idempotency_key) DO NOTHING RETURNING *`,
-    [c.id, text, account.id, idempotencyKey, provider.mode, provider.mode !== 'meta']
-  )).rows[0]
+  // The file must be one this person attached and nobody has sent yet.
+  const file = withFile
+    ? (await db.query(
+      `SELECT id, kind, mime_type, filename, bytes FROM wa_media
+        WHERE id = $1 AND uploaded_by = $2 AND event_id IS NULL AND outbound_id IS NULL AND status = 'stored'`,
+      [mediaId, account.id]
+    )).rows[0]
+    : null
+  if (withFile && !file) throw new InboxError('That file is no longer attached. Attach it again.', 409, 'attachment_gone')
+  if (file && (typeof provider.uploadMedia !== 'function' || typeof provider.sendMedia !== 'function')) {
+    throw new InboxError('Files cannot be sent with this WhatsApp setup.', 409, 'files_unsupported')
+  }
+
+  // The reply and its claim on the file are one unit: the same file can
+  // never end up on two messages.
+  const inserted = await inTransaction(db, async (tx) => {
+    const row = (await tx.query(
+      `INSERT INTO wa_outbound_messages (conversation_id, body, sent_by, idempotency_key, provider_mode, simulated, status, message_type)
+       VALUES ($1, $2, $3, $4, $5, $6, 'pending', $7)
+       ON CONFLICT (idempotency_key) DO NOTHING RETURNING *`,
+      [c.id, text, account.id, idempotencyKey, provider.mode, provider.mode !== 'meta', file ? file.kind : 'text']
+    )).rows[0]
+    if (row && file) {
+      const claimed = await tx.query('UPDATE wa_media SET outbound_id = $2, updated_at = NOW() WHERE id = $1 AND outbound_id IS NULL', [file.id, row.id])
+      if (!claimed.rowCount) throw new InboxError('That file is no longer attached. Attach it again.', 409, 'attachment_gone')
+    }
+    return row
+  })
   if (!inserted) {
     const row = (await db.query('SELECT * FROM wa_outbound_messages WHERE idempotency_key = $1', [idempotencyKey])).rows[0]
     return { message: outboundJson(row, account), duplicate: true }
@@ -268,7 +383,17 @@ export async function sendReply(db, provider, { conversationId, body, clientKey,
 
   let res
   try {
-    res = await provider.sendText({ to: c.wa_id, body: text, idempotencyKey })
+    if (file) {
+      // Two steps at Meta: hand over the file, then send the message that
+      // names it. Nothing reaches the client in the first, so a failure
+      // there is a plain "not sent".
+      const up = await provider.uploadMedia({ bytes: file.bytes, mimeType: file.mime_type, filename: file.filename })
+      res = up.ok
+        ? await provider.sendMedia({ to: c.wa_id, kind: file.kind, mediaId: up.mediaId, caption: text, filename: file.filename, idempotencyKey })
+        : { ok: false, outcome: 'failed', error: up.error }
+    } else {
+      res = await provider.sendText({ to: c.wa_id, body: text, idempotencyKey })
+    }
   } catch (err) {
     log?.error?.({ err: err.message, messageId: Number(inserted.id) }, 'WhatsApp reply send threw')
     res = { ok: false, outcome: 'unknown', error: { code: 'exception', message: 'The send did not complete; check WhatsApp before trying again' } }
@@ -279,6 +404,11 @@ export async function sendReply(db, provider, { conversationId, body, clientKey,
       WHERE id = $1 RETURNING *`,
     [inserted.id, status, res.ok ? res.providerMessageId : null, res.ok ? null : String(res.error?.code ?? ''), res.ok ? null : String(res.error?.message ?? '').slice(0, 300)]
   )).rows[0]
+  // Definitely not sent: the file goes back to being attached, so trying
+  // again does not mean choosing it again.
+  if (file && status === 'failed') {
+    await db.query('UPDATE wa_media SET outbound_id = NULL, updated_at = NOW() WHERE id = $1 AND outbound_id = $2', [file.id, inserted.id])
+  }
 
   if (status !== 'failed') {
     // Answering a conversation claims it when nobody had, and reopens it.
@@ -291,10 +421,68 @@ export async function sendReply(db, provider, { conversationId, body, clientKey,
       [c.id, account.id]
     )
   }
-  await audit(db, { actorId: account.id, action: 'whatsapp.reply', entityType: 'conversation', entityId: c.id, details: { messageId: Number(row.id), status, mode: provider.mode } })
-  log?.info?.({ conversationId: Number(c.id), messageId: Number(row.id), status, mode: provider.mode }, 'WhatsApp reply from the portal')
+  await audit(db, { actorId: account.id, action: 'whatsapp.reply', entityType: 'conversation', entityId: c.id, details: { messageId: Number(row.id), status, mode: provider.mode, type: row.message_type } })
+  log?.info?.({ conversationId: Number(c.id), messageId: Number(row.id), status, mode: provider.mode, type: row.message_type }, 'WhatsApp reply from the portal')
   return { message: outboundJson(row, account), duplicate: false }
 }
+
+/**
+ * Forward one message from a chat to another: its text, and its photo,
+ * voice note or document when it has one. It goes out as a new message from
+ * the firm (WhatsApp has no "forwarded" mark for businesses), under the
+ * same rules as any reply to the chat it goes to.
+ */
+export async function forwardMessage(db, provider, { conversationId, messageKey, toConversationId, clientKey, account, env = process.env, now = new Date(), log } = {}) {
+  const m = MESSAGE_KEY_RE.exec(String(messageKey ?? ''))
+  if (!m) throw new InboxError('Invalid message', 400, 'bad_message')
+  const [, kind, rawId] = m
+  if (kind === 'rem') throw new InboxError('Payment reminders cannot be forwarded.', 409, 'reminder')
+  if (typeof clientKey !== 'string' || !CLIENT_KEY_RE.test(clientKey)) throw new InboxError('Missing or invalid clientKey')
+  const from = await loadConversation(db, conversationId)
+  const to = await loadConversation(db, toConversationId)
+
+  // The same click arriving twice forwards once.
+  const done = (await db.query('SELECT * FROM wa_outbound_messages WHERE idempotency_key = $1', [`staff-${account.id}-${clientKey}`])).rows[0]
+  if (done) return { message: outboundJson(done, account), duplicate: true }
+
+  const source = (kind === 'in'
+    ? await db.query(
+      `SELECT ${INBOUND_TEXT_SQL} AS body, e.message_type, md.id AS media_id, md.status AS media_status, md.kind AS media_kind
+         FROM whatsapp_events e LEFT JOIN wa_media md ON md.event_id = e.id
+        WHERE e.id = $1 AND e.kind = 'message' AND e.from_wa_id = $2 AND e.deleted_at IS NULL`, [rawId, from.wa_id])
+    : await db.query(
+      `SELECT NULLIF(o.body, '') AS body, o.message_type, md.id AS media_id, md.status AS media_status, md.kind AS media_kind
+         FROM wa_outbound_messages o LEFT JOIN wa_media md ON md.outbound_id = o.id
+        WHERE o.id = $1 AND o.conversation_id = $2 AND o.deleted_at IS NULL`, [rawId, from.id])
+  ).rows[0]
+  if (!source) throw new InboxError('That message is not in this chat, or it was deleted', 404, 'not_found')
+
+  const hasFile = source.message_type !== 'text' && MEDIA_TYPES.has(source.message_type)
+  if (hasFile && source.media_status !== 'stored') {
+    throw new InboxError('That file is not in the portal, so it cannot be forwarded.', 409, 'file_unavailable')
+  }
+  if (hasFile && !FORWARDABLE_KINDS.has(source.media_kind)) throw new InboxError('Stickers cannot be forwarded.', 409, 'not_forwardable')
+  if (!hasFile && !source.body) throw new InboxError('There is nothing in that message to forward.', 409, 'not_forwardable')
+
+  // Refused before the file is copied, with the reason the reply box gives.
+  const blocker = await replyBlocker(db, to.wa_id, { env, now })
+  if (blocker) throw new InboxError(blocker.message, 409, blocker.code)
+
+  // A copy of the file, so deleting either message later leaves the other whole.
+  const mediaId = hasFile
+    ? Number((await db.query(
+      `INSERT INTO wa_media (uploaded_by, kind, mime_type, filename, voice, byte_size, bytes, status)
+       SELECT $2, kind, mime_type, filename, voice, byte_size, bytes, 'stored' FROM wa_media WHERE id = $1 RETURNING id`,
+      [source.media_id, account.id]
+    )).rows[0].id)
+    : null
+  // A voice note carries no text.
+  const body = source.media_kind === 'audio' ? '' : (source.body || '')
+  const result = await sendReply(db, provider, { conversationId: to.id, body, clientKey, mediaId, account, env, now, log })
+  await audit(db, { actorId: account.id, action: 'whatsapp.forwarded', entityType: 'conversation', entityId: to.id, details: { fromConversationId: Number(from.id), message: `${kind}-${rawId}`, status: result.message.status } })
+  return result
+}
+const FORWARDABLE_KINDS = new Set(['image', 'document', 'audio', 'video'])
 
 // A reply is written as 'pending' before the provider is called. One still
 // pending after this long was cut off mid-send (a restart): it becomes
@@ -313,7 +501,8 @@ export async function sweepPendingReplies(db) {
 
 function outboundJson(row, account) {
   return {
-    key: `out-${row.id}`, direction: 'out', kind: 'staff', at: row.created_at, body: row.body,
+    key: `out-${row.id}`, direction: 'out', kind: 'staff', at: row.created_at, body: row.body || null,
+    mediaType: !row.body && row.message_type !== 'text' ? row.message_type : null,
     by: account.name, status: row.status, simulated: row.simulated, error: row.error_message,
   }
 }
@@ -372,8 +561,6 @@ export async function setStatus(db, conversationId, status, { account }) {
 // sent. Payment reminders are billing records and stay under Billing.
 // Audit rows carry ids, never text or numbers.
 
-const MESSAGE_KEY_RE = /^(in|out|rem)-([1-9]\d{0,17})$/
-
 /** Delete one message (key as getConversation returns it: in-12, out-3). */
 export async function deleteMessage(db, conversationId, key, { account }) {
   const m = MESSAGE_KEY_RE.exec(String(key ?? ''))
@@ -395,6 +582,8 @@ export async function deleteMessage(db, conversationId, key, { account }) {
       [rawId, c.id]
     )
   if (!rowCount) throw new InboxError('That message is not in this chat, or it was already deleted', 404, 'not_found')
+  // The photo, voice note or document goes with the message.
+  await db.query(`DELETE FROM wa_media WHERE ${kind === 'in' ? 'event_id' : 'outbound_id'} = $1`, [rawId])
   await audit(db, { actorId: account.id, action: 'whatsapp.message_deleted', entityType: 'conversation', entityId: c.id, details: { message: `${kind}-${rawId}` } })
 }
 
@@ -409,6 +598,12 @@ export async function deleteConversation(db, conversationId, { account, hide = f
   // One unit: a chat half-deleted (messages gone, number not hidden) would
   // let the coworker's next message straight back in.
   await inTransaction(db, async (tx) => {
+    // Files the number sent. Files sent from the portal go with their
+    // replies, below (ON DELETE CASCADE).
+    await tx.query(
+      `DELETE FROM wa_media WHERE event_id IN (SELECT id FROM whatsapp_events WHERE kind = 'message' AND from_wa_id = $1)`,
+      [c.wa_id]
+    )
     await tx.query(
       `UPDATE whatsapp_events SET payload = '{}'::jsonb, contact_name = NULL, deleted_at = NOW()
         WHERE kind = 'message' AND from_wa_id = $1 AND deleted_at IS NULL`,
@@ -507,6 +702,6 @@ export async function unhideNumber(db, waId, { account }) {
 }
 
 export default {
-  listConversations, getConversation, sendReply, addNote, assign, setStatus, listAssignees, replyBlocker,
+  listConversations, getConversation, sendReply, forwardMessage, addNote, assign, setStatus, listAssignees, replyBlocker,
   deleteMessage, deleteConversation, listHiddenNumbers, hideNumber, unhideNumber,
 }
