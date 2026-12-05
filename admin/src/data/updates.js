@@ -23,6 +23,23 @@ export const SECTIONS = {
 
 export const UPDATES = [
   {
+    id: 'whatsapp-files-search-labels',
+    at: '2026-12-05T06:26:00Z',
+    section: 'whatsapp',
+    any: ['whatsapp.view'],
+    title: 'WhatsApp: photos, voice notes, documents, search and labels',
+    summary: 'The WhatsApp inbox now shows the photos, voice notes and documents clients send, lets you send files back, and has a search box, labels, saved names and forwarding.',
+    points: [
+      'Photos open in the chat, voice notes play there, and documents download with one click. Files from the last 30 days appear on their own; a file WhatsApp no longer has says so.',
+      'To send a file, press the paper clip beside the reply box, or drop or paste the file there. Photos (JPG, PNG) up to 5 MB; PDF, Word and Excel files up to 16 MB.',
+      'Search is at the top of the list. It looks at names, numbers and what messages say, in open and closed conversations, and ignores accents.',
+      'Labels: press Labels in a chat to tick, make, rename or delete them, and use the menu beside Search to see only the chats with one. They are the firm’s own; clients never see them, and they are separate from the labels on the phone.',
+      'The pencil beside a chat’s name saves a name for that number, for everyone at the firm.',
+      'The arrow under a message forwards it to another chat. WhatsApp only allows this when the other client wrote in the last 24 hours.',
+      'Still not possible: group chats and phone calls stay on the phone, and the 24-hour rule is WhatsApp’s own.',
+    ],
+  },
+  {
     id: 'weekly-digest',
     at: '2026-12-04T06:44:00Z',
     section: 'admin',

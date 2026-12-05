@@ -27,6 +27,11 @@ const GRAPH_BASE = 'https://graph.facebook.com'
 const VERSION_RE = /^v\d{1,3}\.\d{1,3}$/
 const PHONE_NUMBER_ID_RE = /^\d{5,32}$/
 const MAX_MESSAGE_LENGTH = 300
+// Files: Meta's id for one, the hosts its download addresses live on, and how
+// long an upload or a download may take.
+const MEDIA_ID_RE = /^[A-Za-z0-9_-]{1,128}$/
+const MEDIA_HOST_RE = /(^|\.)(fbsbx\.com|facebook\.com|fbcdn\.net|whatsapp\.net)$/i
+const MEDIA_TIMEOUT_MS = 60000
 
 export class WhatsAppConfigError extends Error {
   constructor(message) {
@@ -289,11 +294,114 @@ export function createMetaWhatsAppProvider({
     return fail_(outcome, error, { ...ids, httpStatus, metaCode, metaSubcode, fbtraceId })
   }
 
+  /**
+   * A photo, document, voice note or video already uploaded with
+   * uploadMedia. Same window rule as free text; the caller checks it.
+   */
+  async function sendMedia({ to, kind, mediaId, caption = '', filename = '', idempotencyKey } = {}) {
+    const ids = { idempotencyKey: typeof idempotencyKey === 'string' ? idempotencyKey : null }
+    if (!configured) {
+      return fail('failed', { code: 'not_configured', category: 'config', message: 'WhatsApp Cloud API credentials are not configured', retryable: false }, ids, 'file')
+    }
+    if (!validateRecipient(to)) {
+      return fail('failed', { code: 'invalid_recipient', category: 'recipient', message: 'Recipient must be E.164 digits without +, 8 to 15 digits', retryable: false }, ids, 'file')
+    }
+    const problem = validateMediaRequest({ kind, mediaId, caption, idempotencyKey })
+    if (problem) return fail('failed', { code: 'invalid_request', category: 'invalid_request', message: problem, retryable: false }, ids, 'file')
+    const part = { id: mediaId }
+    if (caption && kind !== 'audio') part.caption = caption
+    if (kind === 'document' && filename) part.filename = filename
+    const body = JSON.stringify({ messaging_product: 'whatsapp', recipient_type: 'individual', to, type: kind, [kind]: part })
+    return deliver(body, ids, 'file')
+  }
+
+  const auth = { Authorization: `Bearer ${token}` }
+
+  // fn(signal) with a deadline that also covers reading the body.
+  async function within(ms, fn) {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), ms)
+    timer.unref?.()
+    try { return await fn(controller.signal) } finally { clearTimeout(timer) }
+  }
+
+  /**
+   * Hand a file to Meta, which answers with the id sendMedia needs. Nothing
+   * reaches the client at this step, so every failure is a plain "not sent".
+   */
+  async function uploadMedia({ bytes, mimeType, filename } = {}) {
+    if (!configured) return { ok: false, error: { code: 'not_configured', message: 'WhatsApp Cloud API credentials are not configured' } }
+    if (!Buffer.isBuffer(bytes) || !bytes.length || typeof mimeType !== 'string' || !mimeType) {
+      return { ok: false, error: { code: 'invalid_request', message: 'A file and its type are required' } }
+    }
+    try {
+      return await within(MEDIA_TIMEOUT_MS, async (signal) => {
+        const form = new FormData()
+        form.append('messaging_product', 'whatsapp')
+        form.append('type', mimeType)
+        form.append('file', new Blob([bytes], { type: mimeType }), filename || 'file')
+        const res = await fetchImpl(`${GRAPH_BASE}/${graphVersion}/${numberId}/media`, { method: 'POST', headers: auth, body: form, signal })
+        const json = await res.json().catch(() => null)
+        if (res.ok && typeof json?.id === 'string' && MEDIA_ID_RE.test(json.id)) return { ok: true, mediaId: json.id }
+        const code = Number.isInteger(json?.error?.code) ? json.error.code : `http_${res.status}`
+        log?.warn?.({ code, httpStatus: res.status, bytes: bytes.length }, 'WhatsApp file upload refused')
+        return { ok: false, error: { code, message: scrub(json?.error?.message || `WhatsApp did not accept the file (${res.status})`) } }
+      })
+    } catch (err) {
+      log?.warn?.({ netCode: networkErrorCode(err), bytes: bytes.length }, 'WhatsApp file upload failed')
+      return { ok: false, error: { code: 'network_error', message: 'Could not reach WhatsApp to upload the file' } }
+    }
+  }
+
+  /**
+   * Fetch a file a client sent. Meta answers the id with a short-lived
+   * address, which is fetched with the same token; the token is only ever
+   * sent to Meta's own hosts, over https.
+   * Resolves { ok: true, bytes, mimeType } or
+   * { ok: false, gone, tooLarge, byteSize, error }; never throws.
+   */
+  async function downloadMedia(mediaId, { maxBytes = Infinity } = {}) {
+    if (!configured) return { ok: false, error: { code: 'not_configured', message: 'WhatsApp Cloud API credentials are not configured' } }
+    if (!MEDIA_ID_RE.test(String(mediaId ?? ''))) return { ok: false, gone: true, error: { code: 'invalid_media_id', message: 'Not a media id' } }
+    const tooLarge = (byteSize) => ({ ok: false, tooLarge: true, byteSize, error: { code: 'too_large', message: 'The file is over the size limit' } })
+    try {
+      return await within(MEDIA_TIMEOUT_MS, async (signal) => {
+        const metaRes = await fetchImpl(`${GRAPH_BASE}/${graphVersion}/${mediaId}?phone_number_id=${numberId}`, { headers: auth, signal })
+        const meta = await metaRes.json().catch(() => null)
+        if (!metaRes.ok) {
+          const code = Number.isInteger(meta?.error?.code) ? meta.error.code : `http_${metaRes.status}`
+          return { ok: false, gone: metaRes.status === 404, error: { code, message: scrub(meta?.error?.message || `HTTP ${metaRes.status}`) } }
+        }
+        const size = Number(meta?.file_size)
+        if (Number.isFinite(size) && size > maxBytes) return tooLarge(size)
+        let address = null
+        try { address = new URL(meta?.url) } catch { /* reported below */ }
+        if (!address || address.protocol !== 'https:' || !MEDIA_HOST_RE.test(address.hostname)) {
+          return { ok: false, error: { code: 'unexpected_media_host', message: 'WhatsApp answered with an address outside Meta' } }
+        }
+        const fileRes = await fetchImpl(address, { headers: auth, signal })
+        if (!fileRes.ok) return { ok: false, gone: fileRes.status === 404, error: { code: `http_${fileRes.status}`, message: `HTTP ${fileRes.status}` } }
+        const declared = Number(fileRes.headers?.get?.('content-length'))
+        if (Number.isFinite(declared) && declared > maxBytes) return tooLarge(declared)
+        const bytes = Buffer.from(await fileRes.arrayBuffer())
+        if (bytes.length > maxBytes) return tooLarge(bytes.length)
+        if (!bytes.length) return { ok: false, error: { code: 'empty_file', message: 'WhatsApp answered with an empty file' } }
+        const mimeType = typeof meta?.mime_type === 'string' ? meta.mime_type : fileRes.headers?.get?.('content-type') ?? null
+        return { ok: true, bytes, mimeType }
+      })
+    } catch (err) {
+      return { ok: false, error: { code: 'network_error', message: scrub(err?.message) } }
+    }
+  }
+
   return {
     mode: 'meta',
     describe: () => ({ mode: 'meta', configured, graphVersion, phoneNumberId: numberId || null }),
     sendTemplate,
     sendText,
+    sendMedia,
+    uploadMedia,
+    downloadMedia,
   }
 }
 
@@ -314,6 +422,19 @@ export const MAX_TEXT_LENGTH = 4096
 export function validateTextRequest({ body, idempotencyKey }) {
   if (typeof body !== 'string' || !body.trim()) return 'body must be non-empty text'
   if (body.length > MAX_TEXT_LENGTH) return `body may be at most ${MAX_TEXT_LENGTH} characters`
+  if (typeof idempotencyKey !== 'string' || !idempotencyKey) return 'idempotencyKey is required'
+  return null
+}
+
+// What sendMedia sends. A voice note or other audio carries no text.
+export const SENDABLE_KINDS = ['image', 'document', 'audio', 'video']
+// Meta's limit for the text under a photo or a document.
+export const MAX_CAPTION_LENGTH = 1024
+
+export function validateMediaRequest({ kind, mediaId, caption, idempotencyKey }) {
+  if (!SENDABLE_KINDS.includes(kind)) return `kind must be one of ${SENDABLE_KINDS.join(', ')}`
+  if (typeof mediaId !== 'string' || !MEDIA_ID_RE.test(mediaId)) return 'mediaId must be the id an upload returned'
+  if (caption != null && (typeof caption !== 'string' || caption.length > MAX_CAPTION_LENGTH)) return `caption may be at most ${MAX_CAPTION_LENGTH} characters`
   if (typeof idempotencyKey !== 'string' || !idempotencyKey) return 'idempotencyKey is required'
   return null
 }

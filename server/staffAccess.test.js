@@ -56,7 +56,7 @@ before(async () => {
   // The database as it was before roles: the staff columns and tables did
   // not exist and the role constraint allowed only admin and staff.
   await db.query(`
-    DROP TABLE wa_outbound_messages, wa_conversation_notes, wa_conversations;
+    DROP TABLE wa_media, wa_conversation_labels, wa_labels, wa_outbound_messages, wa_conversation_notes, wa_conversations;
     ALTER TABLE admin_users DROP COLUMN capability_grants, DROP COLUMN capability_revokes, DROP COLUMN display_name, DROP COLUMN disabled_at;
     ALTER TABLE lead_notes DROP COLUMN author_id;
     ALTER TABLE replies DROP COLUMN sent_by;

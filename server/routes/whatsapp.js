@@ -7,7 +7,8 @@
 // Mounted in index.js BEFORE express.json(): the signature is an HMAC of the
 // raw bytes, so this router parses its own body with express.raw().
 //
-// Receiving only. Nothing here calls the Graph API or sends a message.
+// Receiving only. Nothing here sends a message. A message that carries a
+// file starts a copy of it from Meta (whatsapp/media.js) after it is stored.
 import { Router, raw } from 'express'
 import rateLimit from 'express-rate-limit'
 import { clientKey } from '../httpSecurity.js'
@@ -169,6 +170,7 @@ export async function processEvents(events, { store, log, recentKeys, onEvent = 
 // Billing handles each stored event, marks it handled, and (at most once a
 // minute) retries any event an earlier failure left unhandled, so a STOP is
 // never lost to a database blip.
+const MEDIA_MESSAGE_TYPES = new Set(['image', 'audio', 'video', 'document', 'sticker'])
 let lastSweep = 0
 export default createWhatsappRouter({
   onEvent: async (evt, log) => {
@@ -177,6 +179,11 @@ export default createWhatsappRouter({
       import('../billing/whatsappInbound.js'),
     ])
     const db = getPool()
+    // A photo, voice note or document: copy the file while Meta still has
+    // it (whatsapp/media.js). Not awaited; it never throws.
+    if (evt.kind === 'message' && MEDIA_MESSAGE_TYPES.has(evt.messageType)) {
+      import('../whatsapp/media.js').then(({ copyMediaSoon }) => copyMediaSoon(db, { log })).catch(() => {})
+    }
     await handleWhatsAppEvent(db, evt, { log })
     await db.query('UPDATE whatsapp_events SET billing_processed_at = NOW() WHERE event_key = $1', [evt.key])
     if (Date.now() - lastSweep > 60 * 1000) {

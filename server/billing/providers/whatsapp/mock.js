@@ -15,7 +15,7 @@ import crypto from 'crypto'
 // is seen again, so a dispatcher bug cannot double-send. A definite failure
 // does not consume the key: nothing went out, so a retry with the same key is
 // allowed.
-import { validateRecipient, validateTemplateRequest, validateTextRequest } from './meta.js'
+import { validateRecipient, validateTemplateRequest, validateTextRequest, validateMediaRequest } from './meta.js'
 
 export const MOCK_ID_PREFIX = 'wamid.SIMULATED.'
 
@@ -113,11 +113,42 @@ export function createMockWhatsAppProvider({
     return { ok: true, providerMessageId, simulated: true }
   }
 
+  // Files: the upload always succeeds and the send has the same outcomes by
+  // last four digits as text. There is no downloadMedia: the simulator
+  // receives nothing, so there is never a client's file to fetch.
+  async function uploadMedia({ bytes } = {}) {
+    if (!Buffer.isBuffer(bytes) || !bytes.length) return { ok: false, error: { code: 'invalid_request', message: 'A file is required' } }
+    return { ok: true, mediaId: `SIMULATED-${globalThis.crypto.randomUUID()}` }
+  }
+
+  async function sendMedia({ to, kind, mediaId, caption = '', filename = '', idempotencyKey } = {}) {
+    if (!validateRecipient(to)) return failure('failed', 'invalid_recipient', 'Recipient must be E.164 digits without +, 8 to 15 digits', false)
+    const problem = validateMediaRequest({ kind, mediaId, caption, idempotencyKey })
+    if (problem) return failure('failed', 'invalid_request', problem, false)
+    if (usedKeys.has(idempotencyKey)) {
+      return failure('failed', 'duplicate_idempotency_key', 'This idempotency key was already used for a send', false)
+    }
+    const suffix = to.slice(-4)
+    const entry = { to, kind, mediaId, caption, filename, idempotencyKey }
+    if (suffix === '0000') return failure('failed', 131026, 'Simulated: recipient is not a WhatsApp user', false)
+    if (suffix === '1111') return failure('failed', 130429, 'Simulated: rate limit hit', true)
+    usedKeys.add(idempotencyKey)
+    if (suffix === '2222') {
+      sentLog.push({ ...entry, outcome: 'unknown', providerMessageId: null })
+      return failure('unknown', 'timeout', 'Simulated: no response after sending; the message may have been sent', false)
+    }
+    const providerMessageId = `${MOCK_ID_PREFIX}file.${globalThis.crypto.randomUUID()}`
+    sentLog.push({ ...entry, outcome: 'sent', providerMessageId })
+    return { ok: true, providerMessageId, simulated: true }
+  }
+
   return {
     mode: 'mock',
     describe: () => ({ mode: 'mock', configured: true, graphVersion: null }),
     sendTemplate,
     sendText,
+    sendMedia,
+    uploadMedia,
     /** Copies of everything that would have gone out (sent or unknown). */
     getSentLog: () => sentLog.map((e) => (e.bodyParams ? { ...e, bodyParams: [...e.bodyParams] } : { ...e })),
     clearSentLog() {

@@ -46,9 +46,9 @@ need to sign out.
 | `crm.view` | Read website leads, their notes and email replies | ✓ | ✓ | ✓ |  | ✓ | ✓ |
 | `crm.manage` | Reply to leads by email, change status, mark read/archived, add notes | ✓ | ✓ |  |  | ✓ | ✓ |
 | `crm.export` | Download every lead as CSV | ✓ | ✓ |  |  |  | ✓ |
-| `whatsapp.view` | Read WhatsApp conversations, internal notes, assignments | ✓ | ✓ | ✓ | ✓ | ✓ |  |
-| `whatsapp.send` | Reply on WhatsApp from the portal (rules below) | ✓ | ✓ | ✓ | ✓ |  |  |
-| `whatsapp.manage` | Assign conversations, add internal notes, close/reopen | ✓ | ✓ | ✓ | ✓ | ✓ |  |
+| `whatsapp.view` | Read WhatsApp conversations (photos, voice notes and documents included), internal notes, assignments; search | ✓ | ✓ | ✓ | ✓ | ✓ |  |
+| `whatsapp.send` | Reply on WhatsApp from the portal, attach a file, forward a message to another chat (rules below) | ✓ | ✓ | ✓ | ✓ |  |  |
+| `whatsapp.manage` | Assign conversations, add internal notes, close/reopen, label chats, save a name for a number | ✓ | ✓ | ✓ | ✓ | ✓ |  |
 | `whatsapp.delete` | Delete messages and whole chats from the portal; hide a number so it stops appearing (and show it again) | ✓ | ✓ | ✓ | ✓ | ✓ |  |
 | `whatsapp.contacts` | Client WhatsApp numbers and consent (opt in/out) | ✓ | ✓ |  | ✓ |  |  |
 | `billing.status` | Read-only invoice list: status, balance, next due date | ✓ | ✓ |  | ✓ |  | ✓ |
@@ -415,6 +415,58 @@ A double-click or a retried request sends once. A send whose outcome is
 unknown (timeout after sending) is shown as such and is never retried
 automatically. `WHATSAPP_PROVIDER=mock` (the default) sends to a simulator:
 nothing reaches anyone, and the portal says so on every screen.
+
+### Photos, voice notes and documents
+
+A client's file arrives at the webhook as Meta's id for it, not the file,
+and Meta keeps it for a limited time (about 30 days). The portal copies each
+one into its own database (`wa_media`) as the message is stored, and every
+few minutes catches up anything a first try missed, including files from the
+30 days before this existed (`server/whatsapp/media.js`). A file that cannot
+be fetched is tried five times over about five hours and then shown as "could
+not be retrieved"; one over 16 MB is never copied and says so. Until a file
+is copied its message says it is on its way.
+
+A file is served only with the message it belongs to and only to a signed-in
+account that may read WhatsApp. Photos, audio, video and PDFs are shown or
+played in the page; anything else is handed over only as a download, so a
+file a stranger sends can never run as a page. **Deleting a message deletes
+its file; deleting a chat deletes every file in it.** Files live in Postgres
+beside everything else, so they are in the same backups and count toward the
+database's size.
+
+Staff with `whatsapp.send` can attach a photo (JPG, PNG, up to 5 MB) or a
+PDF, Word or Excel file (up to 16 MB) to a reply, by choosing it, dropping it
+on the reply box or pasting it. What a file is comes from its first bytes,
+not its name. The text typed with it is its caption (up to 1,024 characters).
+An attachment belongs to the person who attached it, is dropped when they
+open another chat, and is removed after an hour if never sent. The same
+three sending rules above apply.
+
+### Search, labels, saved names and forwarding
+
+- **Search** looks in every chat, open or closed: the saved name, the
+  client's name on file, the name set in WhatsApp, the number, and what any
+  message says. Case and accents are ignored. The words travel in the
+  request body, not its address, so they never reach request logs.
+- **Labels** (`whatsapp.manage`) are the firm's own list, made in the portal
+  and shown on the chat and in the list, which can be filtered by one. They
+  are separate from the labels in the WhatsApp Business phone app, which Meta
+  does not share. Clients never see them.
+- **A saved name** (`whatsapp.manage`) is shown for a number in place of the
+  client's name on file and the name set in WhatsApp. It goes with the chat
+  when the chat is deleted.
+- **Forwarding** (`whatsapp.send`) sends a message's text, and a copy of its
+  file, to another chat as a new message from the firm; WhatsApp has no
+  "forwarded" mark for businesses. The chat it goes to must meet the same
+  three sending rules, so a client who last wrote more than 24 hours ago is
+  listed but cannot be chosen. Payment reminders and stickers cannot be
+  forwarded.
+
+What the WhatsApp Cloud API does not offer this number, and so the portal
+does not have: group chats (they stay on the phone app) and phone calls
+(Meta's Calling API needs a messaging limit of 2,000; this number's is 250
+until the business is verified).
 
 ### Numbers kept out of the portal
 

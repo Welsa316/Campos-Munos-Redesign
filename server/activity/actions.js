@@ -77,6 +77,18 @@ export const ACTIONS = {
 
   // WhatsApp inbox
   'POST /api/whatsapp/conversations/:id/messages': { key: 'whatsapp.replied', label: 'Sent a WhatsApp reply', entity: 'conversation' },
+  'POST /api/whatsapp/conversations/:id/forward': { key: 'whatsapp.forwarded', label: 'Forwarded a WhatsApp message to another chat', entity: 'conversation',
+    details: (req) => ({ toConversationId: Number(body(req).toConversationId) || null }) },
+  // A search changes nothing (a POST only to keep its words out of request logs).
+  'POST /api/whatsapp/conversations/search': { skip: true },
+  // Attaching a file sends nothing: the reply that carries it is the entry.
+  'POST /api/whatsapp/uploads': { skip: true },
+  'DELETE /api/whatsapp/uploads/:id': { skip: true },
+  'PUT /api/whatsapp/conversations/:id/name': { key: 'whatsapp.name_saved', label: 'Saved or cleared the name for a WhatsApp number', entity: 'conversation' },
+  'PUT /api/whatsapp/conversations/:id/labels': { key: 'whatsapp.labels_set', label: 'Changed the labels on a WhatsApp chat', entity: 'conversation' },
+  'POST /api/whatsapp/labels': { key: 'whatsapp.label_created', label: 'Created a WhatsApp label' },
+  'PUT /api/whatsapp/labels/:id': { key: 'whatsapp.label_changed', label: 'Renamed or recoloured a WhatsApp label' },
+  'DELETE /api/whatsapp/labels/:id': { key: 'whatsapp.label_deleted', label: 'Deleted a WhatsApp label' },
   'POST /api/whatsapp/conversations/:id/notes': { key: 'whatsapp.note_added', label: 'Added a note to a WhatsApp conversation', entity: 'conversation' },
   'PUT /api/whatsapp/conversations/:id/assignee': { key: 'whatsapp.assigned', label: 'Reassigned a WhatsApp conversation', entity: 'conversation',
     details: (req) => ({ assigneeId: body(req).accountId ?? null }) },
