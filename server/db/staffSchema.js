@@ -157,7 +157,7 @@ export const STAFF_SCHEMA_SQL = `
   ALTER TABLE wa_conversations ADD COLUMN IF NOT EXISTS saved_name_at TIMESTAMPTZ;
 
   -- Labels the firm makes for its chats ("Waiting on documents"). The
-  -- colour is one of the keys in server/whatsapp/labels.js.
+  -- colour is one of the entry colours (server/colors/palette.js).
   CREATE TABLE IF NOT EXISTS wa_labels (
     id SERIAL PRIMARY KEY,
     name TEXT NOT NULL,

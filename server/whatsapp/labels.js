@@ -5,10 +5,11 @@
 // separate list that Meta does not share, so these start empty.
 import { audit } from '../billing/audit.js'
 import { hiddenSql } from './hiddenSql.js'
+import { ENTRY_COLORS } from '../colors/palette.js'
 import { InboxError } from './inbox.js'
 
-/** Colour keys a label may have; the portal decides what each looks like. */
-export const LABEL_COLORS = ['gray', 'red', 'amber', 'green', 'teal', 'blue', 'violet', 'pink']
+/** A label takes one of the portal's entry colours (colors/palette.js), which every theme already draws. */
+export const LABEL_COLORS = ENTRY_COLORS
 export const MAX_LABEL_LENGTH = 30
 export const MAX_LABELS = 40
 export const MAX_SAVED_NAME_LENGTH = 80

@@ -63,13 +63,25 @@ export function createWhatsappInboxRouter({ db = null, env = process.env, whatsa
     res.json(await listAssignees(pool()))
   }))
 
+  const labelParam = (raw) => {
+    const label = Number(raw)
+    return Number.isInteger(label) && label > 0 && label <= 2147483647 ? label : null
+  }
+
+  // ?label keeps the chats that carry that label.
   router.get('/conversations', need('whatsapp.view'), wrap(async (req, res) => {
-    // q searches every chat; label keeps the chats that carry that label.
-    const label = Number(req.query.label)
     res.json(await listConversations(pool(), {
-      view: String(req.query.view || 'open'), accountId: req.account.id, now: now(),
-      q: typeof req.query.q === 'string' ? req.query.q : '',
-      labelId: Number.isInteger(label) && label > 0 && label <= 2147483647 ? label : null,
+      view: String(req.query.view || 'open'), accountId: req.account.id, now: now(), labelId: labelParam(req.query.label),
+    }))
+  }))
+
+  // { q, label }: search every chat, open or closed. A POST although it only
+  // reads: what someone searches for is a client's name or number, and a
+  // request's address is written to logs where its body is not.
+  router.post('/conversations/search', need('whatsapp.view'), wrap(async (req, res) => {
+    res.json(await listConversations(pool(), {
+      accountId: req.account.id, now: now(), labelId: labelParam(req.body?.label),
+      q: typeof req.body?.q === 'string' ? req.body.q : '',
     }))
   }))
 

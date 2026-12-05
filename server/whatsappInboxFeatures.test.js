@@ -139,7 +139,7 @@ const text = (phone, body, opts) => inbound(phone, 'text', { text: { body } }, o
 const copy = async () => (await import('./whatsapp/media.js')).copyPendingMedia(db, sender)
 const convId = async (phone) => Number((await db.query('SELECT id FROM wa_conversations WHERE wa_id = $1', [phone])).rows[0].id)
 const thread = async (phone, cookie) => (await call('GET', `/api/whatsapp/conversations/${await convId(phone)}`, { cookie })).json
-const search = async (q, extra = '') => (await call('GET', `/api/whatsapp/conversations?view=open&q=${encodeURIComponent(q)}${extra}`)).json
+const search = async (q, label) => (await call('POST', '/api/whatsapp/conversations/search', { body: { q, label } })).json
 const key = () => `k-${Math.random().toString(36).slice(2)}-${Date.now()}`
 
 // --- Files clients send ----------------------------------------------------------
@@ -396,6 +396,28 @@ test('search finds a chat by what was said, by number, by any of its names, and 
   assert.deepEqual(await search('zzz-nothing-says-this'), [])
 })
 
+test('a search travels in the request body, never in its address, and can be narrowed to a label', { skip: SKIP }, async () => {
+  const phone = '15045553004'
+  const other = '15045553005'
+  await text(phone, 'expediente-busqueda-xyz')
+  await text(other, 'expediente-busqueda-xyz')
+  // The address is what request logs keep: words put there search nothing.
+  const viaAddress = (await call('GET', `/api/whatsapp/conversations?view=closed&q=${encodeURIComponent('expediente-busqueda-xyz')}`)).json
+  // Both chats are open: had the words been honoured (a search covers open
+  // and closed alike) they would be here. This is the plain closed list.
+  assert.deepEqual(viaAddress.map((c) => c.phone).filter((p) => p === phone || p === other), [])
+  assert.deepEqual(viaAddress, (await call('GET', '/api/whatsapp/conversations?view=closed')).json)
+  assert.equal((await search('expediente-busqueda-xyz')).length, 2)
+
+  const label = (await call('POST', '/api/whatsapp/labels', { body: { name: 'Búsqueda', color: 'blue' } })).json
+  await call('PUT', `/api/whatsapp/conversations/${await convId(phone)}/labels`, { body: { labelIds: [label.id] } })
+  assert.deepEqual((await search('expediente-busqueda-xyz', label.id)).map((c) => c.phone), [phone])
+  // Reading is enough to search; no session is not.
+  assert.equal((await call('POST', '/api/whatsapp/conversations/search', { body: { q: 'expediente' }, cookie: cookies.reader })).status, 200)
+  assert.equal((await call('POST', '/api/whatsapp/conversations/search', { body: { q: 'expediente' }, cookie: '' })).status, 401)
+  await call('DELETE', `/api/whatsapp/labels/${label.id}`)
+})
+
 test('a deleted message is not found by search', { skip: SKIP }, async () => {
   const phone = '15045553003'
   await text(phone, 'palabra-secreta-unica')
@@ -432,7 +454,7 @@ test('labels are made once, put on chats, filter the list, and come off everywhe
   const b = '15045555002'
   await text(a, 'Hola')
   await text(b, 'Hola')
-  const docs = (await call('POST', '/api/whatsapp/labels', { body: { name: 'Faltan documentos', color: 'amber' } })).json
+  const docs = (await call('POST', '/api/whatsapp/labels', { body: { name: 'Faltan documentos', color: 'yellow' } })).json
   const paid = (await call('POST', '/api/whatsapp/labels', { body: { name: 'Pagado', color: 'green' } })).json
   // Same name in another case is the same label.
   const dup = await call('POST', '/api/whatsapp/labels', { body: { name: 'FALTAN DOCUMENTOS', color: 'red' } })
@@ -447,7 +469,7 @@ test('labels are made once, put on chats, filter the list, and come off everywhe
 
   const withDocs = (await call('GET', `/api/whatsapp/conversations?view=open&label=${docs.id}`)).json
   assert.deepEqual(withDocs.map((c) => c.phone), [a])
-  assert.deepEqual(withDocs[0].labels.map((l) => [l.name, l.color]), [['Faltan documentos', 'amber'], ['Pagado', 'green']])
+  assert.deepEqual(withDocs[0].labels.map((l) => [l.name, l.color]), [['Faltan documentos', 'yellow'], ['Pagado', 'green']])
   assert.deepEqual((await call('GET', '/api/whatsapp/labels', { cookie: cookies.reader })).json.map((l) => [l.name, l.chats]), [['Faltan documentos', 1], ['Pagado', 2]])
 
   // Setting is exact: leaving one out takes it off.

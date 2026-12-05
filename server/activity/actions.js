@@ -79,6 +79,8 @@ export const ACTIONS = {
   'POST /api/whatsapp/conversations/:id/messages': { key: 'whatsapp.replied', label: 'Sent a WhatsApp reply', entity: 'conversation' },
   'POST /api/whatsapp/conversations/:id/forward': { key: 'whatsapp.forwarded', label: 'Forwarded a WhatsApp message to another chat', entity: 'conversation',
     details: (req) => ({ toConversationId: Number(body(req).toConversationId) || null }) },
+  // A search changes nothing (a POST only to keep its words out of request logs).
+  'POST /api/whatsapp/conversations/search': { skip: true },
   // Attaching a file sends nothing: the reply that carries it is the entry.
   'POST /api/whatsapp/uploads': { skip: true },
   'DELETE /api/whatsapp/uploads/:id': { skip: true },
