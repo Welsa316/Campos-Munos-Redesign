@@ -78,6 +78,14 @@ import {
   faGear,
   faUserCheck,
   faEyeSlash,
+  faPaperclip,
+  faShare,
+  faTag,
+  faFileLines,
+  faImage,
+  faMicrophone,
+  faVideo,
+  faPlus,
 } from '@fortawesome/free-solid-svg-icons'
 
 export const ICONS = [
@@ -91,6 +99,7 @@ export const ICONS = [
   faEllipsis, faSliders, faClock, faBullhorn,
   faBolt, faCalendarCheck, faCalendarXmark, faPause, faPlay, faGear, faUserCheck,
   faEyeSlash,
+  faPaperclip, faShare, faTag, faFileLines, faImage, faMicrophone, faVideo, faPlus,
 ]
 
 library.add(...ICONS)

@@ -28,19 +28,42 @@
     <div v-else class="flex-1 flex overflow-hidden">
       <!-- Conversation list -->
       <div :class="['w-full lg:w-[380px] lg:flex-shrink-0 flex flex-col bg-white lg:border-r border-gray-200', selectedId ? 'hidden lg:flex' : 'flex']">
-        <div class="px-4 py-3 border-b border-gray-100 flex items-center gap-2">
-          <!-- Which conversations: the list's own filter, like Inbox/Archived on leads. -->
-          <div class="flex flex-1 min-w-0 bg-brand-surface rounded-lg p-0.5" role="group" :aria-label="t('views.label')">
-            <button v-for="v in VIEWS" :key="v.key" @click="setView(v.key)" :aria-pressed="view === v.key"
-              :class="view === v.key ? 'bg-white shadow-sm text-gray-900' : 'text-gray-600 hover:text-gray-900'"
-              class="flex-1 text-xs font-ui font-medium px-2 py-1.5 rounded-md transition-colors whitespace-nowrap">{{ t(`view.${v.key}`) }}</button>
+        <div class="px-4 pt-3 pb-2.5 border-b border-gray-100 space-y-2">
+          <!-- Search every chat, open or closed: names, the number, what was said. -->
+          <div class="flex items-center gap-2">
+            <label class="relative flex-1 min-w-0">
+              <span class="sr-only">{{ t('search.label') }}</span>
+              <FaIcon name="magnifying-glass" class="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-gray-400 pointer-events-none" />
+              <input v-model="query" type="text" inputmode="search" enterkeyhint="search" autocomplete="off" spellcheck="false" maxlength="80"
+                :placeholder="t('search.placeholder')" class="form-input wa-search" @keydown.esc="query = ''" />
+              <button v-if="query" type="button" @click="query = ''" :aria-label="t('search.clear')"
+                class="wa-tap absolute right-1.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full text-gray-500 hover:text-gray-900 hover:bg-gray-100 flex items-center justify-center transition-colors">
+                <FaIcon name="xmark" class="text-xs" />
+              </button>
+            </label>
+            <select v-if="labels.length" v-model="labelFilter" :aria-label="t('labels.filter')" class="wa-select">
+              <option :value="null">{{ t('labels.all') }}</option>
+              <option v-for="l in labels" :key="l.id" :value="l.id">{{ l.name }}</option>
+            </select>
           </div>
-          <button @click="refresh" :disabled="loadingList" class="p-2 rounded-lg text-gray-500 hover:text-brand-navy hover:bg-brand-surface transition-colors disabled:opacity-50" :aria-label="t('refresh')">
-            <FaIcon name="arrows-rotate" :spin="loadingList" class="text-xs" />
-          </button>
+          <!-- Which conversations: the list's own filter, like Inbox/Archived on
+               leads. A search looks in all of them, so it takes their place. -->
+          <div v-if="!searching" class="flex items-center gap-2">
+            <div class="flex flex-1 min-w-0 bg-brand-surface rounded-lg p-0.5" role="group" :aria-label="t('views.label')">
+              <button v-for="v in VIEWS" :key="v.key" @click="setView(v.key)" :aria-pressed="view === v.key"
+                :class="view === v.key ? 'bg-white shadow-sm text-gray-900' : 'text-gray-600 hover:text-gray-900'"
+                class="flex-1 text-xs font-ui font-medium px-2 py-1.5 rounded-md transition-colors whitespace-nowrap">{{ t(`view.${v.key}`) }}</button>
+            </div>
+            <button @click="refresh" :disabled="loadingList" class="p-2 rounded-lg text-gray-500 hover:text-brand-navy hover:bg-brand-surface transition-colors disabled:opacity-50" :aria-label="t('refresh')">
+              <FaIcon name="arrows-rotate" :spin="loadingList" class="text-xs" />
+            </button>
+          </div>
         </div>
-        <p v-if="conversations.length" class="px-5 pt-3 pb-1 text-[11px] font-ui text-gray-500 tabular-nums">{{ t('count', { count: conversations.length }) }}</p>
-        <p v-if="!conversations.length" class="p-8 text-center text-sm text-gray-500 font-ui">{{ t(`empty.${view}`) }}</p>
+        <p v-if="conversations.length" :role="searching ? 'status' : undefined" class="px-5 pt-3 pb-1 text-[11px] font-ui text-gray-500 tabular-nums">{{ searching ? t('search.count', { count: conversations.length }) : t('count', { count: conversations.length }) }}</p>
+        <p v-if="!conversations.length" :role="searching ? 'status' : undefined" class="p-8 text-center text-sm text-gray-500 font-ui">
+          <template v-if="searching">{{ loadingList ? t('search.searching') : t('search.none', { q: query.trim() }) }}</template>
+          <template v-else>{{ labelFilter ? t('labels.empty') : t(`empty.${view}`) }}</template>
+        </p>
         <ul v-else class="flex-1 overflow-y-auto divide-y divide-gray-100">
           <li v-for="c in conversations" :key="c.id">
             <button @click="select(c.id)" :aria-current="selectedId === c.id ? 'true' : undefined"
@@ -53,14 +76,25 @@
                     <p :class="c.needsReply ? 'font-semibold' : 'font-medium'" class="wa-body font-ui text-gray-900 truncate flex-1">{{ c.name || waPhone(c.phone) }}</p>
                     <span class="wa-meta font-ui text-gray-600 whitespace-nowrap tabular-nums">{{ relTime(c.lastAt, lang) }}</span>
                   </div>
-                  <p class="wa-sub font-ui text-gray-600 truncate mt-0.5">
-                    <span v-if="c.lastDirection === 'out'" class="text-gray-600">{{ t('you') }}</span>{{ c.preview || '—' }}
+                  <!-- A search shows the words that matched; otherwise the last message. -->
+                  <p v-if="searching && c.match" class="wa-sub font-ui text-gray-600 truncate mt-0.5">
+                    <template v-for="(part, i) in markMatches(c.match, query)" :key="i"><mark v-if="part.hit" class="wa-mark">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template>
+                  </p>
+                  <p v-else class="wa-sub font-ui text-gray-600 truncate mt-0.5">
+                    <span v-if="c.lastDirection === 'out'" class="text-gray-600">{{ t('you') }}</span>
+                    <template v-if="KIND_ICON[c.previewType]"><FaIcon :name="KIND_ICON[c.previewType]" class="mr-1 text-[10px]" />{{ t(`kind.${c.previewType}`) }}</template>
+                    <template v-else>{{ c.preview || '—' }}</template>
                   </p>
                   <p class="flex items-center gap-2 mt-1.5 wa-meta font-ui">
                     <span v-if="c.needsReply" class="sr-only">{{ t('waiting_reply') }}</span>
                     <span v-if="c.assignee" class="inline-flex items-center gap-1 text-brand-navy"><i class="fa-solid fa-user text-[9px]" aria-hidden="true"></i>{{ c.assignee.name }}</span>
                     <span v-else class="text-gray-600">{{ t('unassigned') }}</span>
                     <span v-if="c.name" class="text-gray-600 truncate">{{ waPhone(c.phone) }}</span>
+                    <span v-if="searching && c.status === 'closed'" class="text-gray-600 whitespace-nowrap">· {{ t('view.closed') }}</span>
+                  </p>
+                  <p v-if="c.labels.length" class="flex flex-wrap items-center gap-1 mt-1.5">
+                    <LabelChip v-for="l in c.labels.slice(0, 3)" :key="l.id" :name="l.name" :color="l.color" />
+                    <span v-if="c.labels.length > 3" class="wa-meta font-ui text-gray-600 tabular-nums">+{{ c.labels.length - 3 }}</span>
                   </p>
                 </div>
               </div>
@@ -102,7 +136,22 @@
                 <i class="fa-solid fa-arrow-left" aria-hidden="true"></i>
               </button>
               <div class="flex-1 min-w-0">
-                <h2 class="font-heading text-xl text-gray-900 truncate">{{ title }}</h2>
+                <!-- The name the firm saved for this number, in place. -->
+                <form v-if="nameEditing" @submit.prevent="saveName" class="flex flex-wrap items-center gap-2">
+                  <label for="wa-name" class="sr-only">{{ t('name.label') }}</label>
+                  <input id="wa-name" ref="nameField" v-model="nameDraft" type="text" maxlength="80" autocomplete="off" :placeholder="t('name.placeholder')"
+                    class="form-input wa-name-field" @keydown.esc.stop="stopName" />
+                  <button type="submit" :disabled="busy === 'name'" class="px-3.5 py-2 rounded-lg bg-brand-navy text-white text-xs font-ui font-semibold hover:bg-brand-navy-dark disabled:opacity-50">{{ t('name.save') }}</button>
+                  <button type="button" @click="stopName" class="px-3 py-2 rounded-lg text-xs font-ui font-semibold text-gray-600 hover:bg-brand-surface">{{ t('cancel') }}</button>
+                  <p class="basis-full text-xs font-ui text-gray-600">{{ t('name.help') }}</p>
+                </form>
+                <div v-else class="flex items-center gap-1 min-w-0">
+                  <h2 class="font-heading text-xl text-gray-900 truncate">{{ title }}</h2>
+                  <button v-if="can('whatsapp.manage')" ref="nameBtn" type="button" @click="startName" :aria-label="t(detail.savedName ? 'name.edit' : 'name.add')" :title="t(detail.savedName ? 'name.edit' : 'name.add')"
+                    class="flex-shrink-0 p-2 rounded-lg text-gray-500 hover:text-brand-navy hover:bg-brand-surface transition-colors">
+                    <FaIcon name="pen" class="text-[11px]" />
+                  </button>
+                </div>
                 <p class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-ui mt-0.5">
                   <a :href="`tel:+${detail.phone}`" class="text-brand-navy hover:text-brand-navy-light"><i class="fa-solid fa-phone mr-1.5 text-xs" aria-hidden="true"></i>{{ waPhone(detail.phone) }}</a>
                   <span v-if="detail.profileName && detail.profileName !== title" class="text-gray-500 text-xs">{{ t('profile_name', { name: detail.profileName }) }}</span>
@@ -115,9 +164,10 @@
                   class="flex items-center px-2.5 sm:px-3 py-2 rounded-lg text-xs font-ui font-semibold text-gray-600 hover:text-brand-red hover:bg-red-50 transition-colors">
                   <FaIcon name="trash" class="sm:mr-1.5" /><span class="sr-only sm:not-sr-only">{{ t('chat.delete') }}</span>
                 </button>
-                <button v-if="can('whatsapp.manage')" @click="toggleClosed" :disabled="Boolean(busy)"
+                <button v-if="can('whatsapp.manage')" @click="toggleClosed" :disabled="Boolean(busy)" :title="detail.status === 'closed' ? t('reopen') : t('close')"
                   class="px-3 py-2 rounded-lg text-xs font-ui font-semibold text-gray-600 hover:text-brand-navy hover:bg-brand-surface transition-colors">
-                  <FaIcon :name="detail.status === 'closed' ? 'rotate-left' : 'check'" class="mr-1.5" />{{ detail.status === 'closed' ? t('reopen') : t('close') }}
+                  <!-- On a phone the name needs the room: the icon alone, the word for screen readers. -->
+                  <FaIcon :name="detail.status === 'closed' ? 'rotate-left' : 'check'" class="sm:mr-1.5" /><span class="sr-only sm:not-sr-only">{{ detail.status === 'closed' ? t('reopen') : t('close') }}</span>
                 </button>
               </div>
             </div>
@@ -133,6 +183,15 @@
               </label>
               <span v-else class="text-gray-600">{{ t('assigned_to_name', { name: detail.assignee?.name || t('nobody') }) }}</span>
               <span v-if="detail.clients.length" class="text-gray-500">{{ t('client', { names: detail.clients.map((x) => x.name).join(', ') }) }}</span>
+              <!-- The firm's own labels for this chat; the client never sees them. -->
+              <span v-if="detail.labels.length || can('whatsapp.manage')" class="inline-flex flex-wrap items-center gap-1.5">
+                <span v-if="detail.labels.length" class="sr-only">{{ t('labels.on_chat') }}</span>
+                <LabelChip v-for="l in detail.labels" :key="l.id" :name="l.name" :color="l.color" />
+                <button v-if="can('whatsapp.manage')" type="button" @click="labelsOpen = true"
+                  class="inline-flex items-center px-2 py-1 rounded-lg font-semibold text-gray-600 hover:text-brand-navy hover:bg-brand-surface transition-colors">
+                  <FaIcon name="tag" class="mr-1.5 text-[10px]" />{{ detail.labels.length ? t('labels.edit_chat') : t('labels.add_chat') }}
+                </button>
+              </span>
             </div>
 
             <!-- Payment status, read-only, for accounts with billing.status. -->
@@ -156,8 +215,11 @@
                 <div :class="m.direction === 'in' ? 'bg-brand-surface rounded-tl-sm' : m.kind === 'reminder' ? 'bg-amber-50 ring-1 ring-amber-100 rounded-tr-sm' : 'bg-brand-navy/[0.08] rounded-tr-sm'"
                   class="rounded-2xl px-4 py-3">
                   <p v-if="m.kind === 'reminder'" class="text-[10px] font-ui font-semibold uppercase tracking-wider text-amber-800 mb-1">{{ t('payment_reminder') }}</p>
+                  <MessageMedia v-if="m.media" :media="m.media" :class="m.body ? 'mb-2' : ''" />
                   <p v-if="m.body" class="text-gray-800 wa-body font-ui leading-relaxed whitespace-pre-wrap break-words">{{ m.body }}</p>
-                  <p v-else class="text-gray-500 wa-body font-ui italic">{{ m.mediaType ? t('media', { type: m.mediaType }) : t('no_text') }}</p>
+                  <!-- No words and no file to show: a location or a contact card (seen
+                       on the phone), or a file of ours that was not sent. -->
+                  <p v-else-if="!m.media" class="text-gray-500 wa-body font-ui italic">{{ !m.mediaType ? t('no_text') : m.direction === 'out' ? t('media.unsent') : t('media', { type: m.mediaType }) }}</p>
                 </div>
                 <p :class="m.direction === 'out' ? 'justify-end mr-1' : 'ml-1'" class="flex flex-wrap items-center gap-x-1 wa-meta text-gray-500 font-ui mt-1.5 tabular-nums">
                   <span>
@@ -170,6 +232,10 @@
                   <!-- Not on payment reminders: those are billing records. On a
                        pointer device it shows with the message under the pointer
                        or with focus; on touch it is always there. -->
+                  <button v-if="canForward(m)" type="button" @click="forwarding = m" :aria-label="t('msg.forward')" :title="t('msg.forward')"
+                    class="wa-del -my-1 p-1.5 rounded-md text-gray-500 hover:text-brand-navy hover:bg-brand-surface focus-visible:opacity-100 transition-opacity">
+                    <FaIcon name="share" class="text-[11px]" />
+                  </button>
                   <button v-if="can('whatsapp.delete') && m.kind !== 'reminder'" type="button" @click="confirmKey = m.key"
                     :aria-label="t('msg.delete')" :title="t('msg.delete')"
                     class="wa-del -my-1 p-1.5 rounded-md text-gray-500 hover:text-brand-red hover:bg-red-50 focus-visible:opacity-100 transition-opacity">
@@ -220,18 +286,38 @@
             <p v-if="!detail.reply.allowed" class="text-xs font-ui text-gray-600 bg-brand-surface rounded-lg px-3 py-2.5">
               <i class="fa-solid fa-circle-info text-brand-navy/70 mr-1.5" aria-hidden="true"></i>{{ detail.reply.message }}
             </p>
-            <!-- relative: the emoji panel opens above the form, lined up with its right edge. -->
-            <form v-else @submit.prevent="send" class="relative flex items-end gap-2 sm:gap-3">
+            <template v-else>
+            <!-- The file that will go with the next message: named, sized, and
+                 one click from being taken back. -->
+            <p v-if="attaching || attachment" class="mb-2 flex items-center gap-2.5 rounded-xl bg-brand-surface pl-3 pr-1.5 py-1.5 text-xs font-ui">
+              <FaIcon :name="attaching ? 'spinner' : KIND_ICON[attachment.kind]" :spin="Boolean(attaching)" class="text-gray-600 flex-shrink-0" />
+              <span class="flex-1 min-w-0 truncate text-gray-900 font-medium">{{ attaching ? t('attach.uploading', { name: attaching }) : attachment.filename }}</span>
+              <span v-if="attachment" class="text-gray-600 tabular-nums whitespace-nowrap">{{ formatBytes(attachment.size, locale) }}</span>
+              <button v-if="attachment" type="button" @click="removeAttachment()" :disabled="busy === 'send'" :aria-label="t('attach.remove', { name: attachment.filename })" :title="t('attach.remove_title')"
+                class="wa-tap w-7 h-7 flex-shrink-0 rounded-full text-gray-500 hover:text-gray-900 hover:bg-white flex items-center justify-center transition-colors">
+                <FaIcon name="xmark" class="text-xs" />
+              </button>
+            </p>
+            <!-- relative: the emoji panel opens above the form, lined up with its right edge.
+                 A file can also be dropped on the form or pasted into the box. -->
+            <form @submit.prevent="send" @dragover.prevent @drop.prevent="onDrop" class="relative flex items-end gap-2 sm:gap-3">
+              <input ref="fileInput" type="file" class="sr-only" tabindex="-1" aria-hidden="true" :accept="ATTACH_ACCEPT" @change="onPick" />
+              <button type="button" @click="fileInput?.click()" :disabled="busy === 'send' || Boolean(attaching)" :aria-label="t('attach.button')" :title="t('attach.title')"
+                class="flex-shrink-0 w-11 h-11 rounded-xl text-gray-600 hover:text-brand-navy hover:bg-brand-surface flex items-center justify-center transition-colors disabled:opacity-40">
+                <FaIcon name="paperclip" />
+              </button>
               <label for="wa-reply" class="sr-only">{{ t('reply.label') }}</label>
-              <textarea id="wa-reply" ref="replyField" v-model="draft" rows="2" maxlength="4096" :disabled="busy === 'send'"
-                :placeholder="t('reply.placeholder', { name: title })"
+              <textarea id="wa-reply" ref="replyField" v-model="draft" rows="2" :maxlength="attachment ? MAX_CAPTION_LENGTH : 4096" :disabled="busy === 'send'"
+                :placeholder="attachment ? t('attach.caption') : t('reply.placeholder', { name: title })" @paste="onPaste"
                 class="form-input resize-none wa-body flex-1" @keydown.enter.meta="(e) => { if (!isComposing(e)) { e.preventDefault(); send() } }" @keydown.enter.ctrl="(e) => { if (!isComposing(e)) { e.preventDefault(); send() } }"></textarea>
-              <EmojiPicker v-model="draft" :field="replyField" :maxlength="4096" :disabled="busy === 'send'" />
-              <button type="submit" :disabled="busy === 'send' || !draft.trim()"
-                class="bg-brand-navy text-white font-ui font-semibold text-sm px-5 py-3 rounded-xl disabled:opacity-40 disabled:cursor-not-allowed flex-shrink-0">
-                <FaIcon :name="busy === 'send' ? 'spinner' : 'paper-plane'" :spin="busy === 'send'" class="text-xs mr-1.5" />{{ t('reply.send') }}
+              <EmojiPicker v-model="draft" :field="replyField" :maxlength="attachment ? MAX_CAPTION_LENGTH : 4096" :disabled="busy === 'send'" />
+              <button type="submit" :disabled="busy === 'send' || Boolean(attaching) || (!draft.trim() && !attachment)"
+                class="bg-brand-navy text-white font-ui font-semibold text-sm min-w-11 px-3.5 sm:px-5 py-3 rounded-xl disabled:opacity-40 disabled:cursor-not-allowed flex-shrink-0">
+                <!-- On a phone the box needs the room: the paper plane alone says Send. -->
+                <FaIcon :name="busy === 'send' ? 'spinner' : 'paper-plane'" :spin="busy === 'send'" class="text-xs sm:mr-1.5" /><span class="sr-only sm:not-sr-only">{{ t('reply.send') }}</span>
               </button>
             </form>
+            </template>
             <p v-if="sendError" role="alert" class="mt-2 text-xs font-ui text-brand-red">{{ sendError }}</p>
           </div>
         </template>
@@ -241,6 +327,10 @@
     <DeleteChatDialog :open="deleteOpen" :conversation-id="detail?.id ?? null" :name="title" :phone="detail ? waPhone(detail.phone) : ''"
       @close="deleteOpen = false" @deleted="onChatDeleted" />
     <HiddenNumbersDialog :open="hiddenOpen" :wa-phone="waPhone" @close="hiddenOpen = false" @changed="onHiddenChanged" />
+    <LabelsDialog :open="labelsOpen" :conversation-id="detail?.id ?? null" :selected="detail?.labels.map((l) => l.id) ?? []" :can-manage="can('whatsapp.manage')"
+      @close="labelsOpen = false" @changed="onLabelsChanged" />
+    <ForwardDialog :open="Boolean(forwarding)" :conversation-id="detail?.id ?? null" :message="forwarding" :wa-phone="waPhone"
+      @close="forwarding = null" @forwarded="onForwarded" />
   </div>
 </template>
 
@@ -258,6 +348,11 @@ import ConfirmInline from '../../components/ConfirmInline.vue'
 import TextSizePicker from './TextSizePicker.vue'
 import DeleteChatDialog from './DeleteChatDialog.vue'
 import HiddenNumbersDialog from './HiddenNumbersDialog.vue'
+import LabelsDialog from './LabelsDialog.vue'
+import ForwardDialog from './ForwardDialog.vue'
+import LabelChip from './LabelChip.vue'
+import MessageMedia from './MessageMedia.vue'
+import { ATTACH_ACCEPT, MAX_CAPTION_LENGTH, KIND_ICON, attachProblem, uploadAttachment, formatBytes, markMatches } from './files.js'
 import { textScale } from '../../data/textSizes.js'
 import { toast } from '../../composables/useToast.js'
 import { toDate, isComposing } from '../../utils/text.js'
@@ -268,7 +363,7 @@ const route = useRoute()
 const router = useRouter()
 const { can, profile } = useAuth()
 const { get, post, put, del } = useApi()
-const { t, lang } = useT(WHATSAPP)
+const { t, lang, locale } = useT(WHATSAPP)
 
 // Labels, empty states, statuses and invoice states live in i18n/whatsapp.js
 // under view.*, empty.*, status.* and invoice.*.
@@ -302,13 +397,31 @@ const hiddenOpen = ref(false)
 const hiddenCount = ref(0)
 // "New message from …" for screen readers when the open thread gets one.
 const arrivalNote = ref('')
+// Search and the label filter, both applied by the server.
+const query = ref('')
+const labelFilter = ref(null)
+const labels = ref([])
+// Two letters before anything is searched: one matches nearly every chat.
+const searching = computed(() => query.value.trim().length >= 2)
+// The saved name being edited, the labels dialog, the message being forwarded.
+const nameEditing = ref(false)
+const nameDraft = ref('')
+const nameField = ref(null)
+const nameBtn = ref(null)
+const labelsOpen = ref(false)
+const forwarding = ref(null)
+// The file chosen for the next message: its name while it uploads, then
+// what the server kept ({ id, kind, filename, size }).
+const attaching = ref('')
+const attachment = ref(null)
+const fileInput = ref(null)
 // One key per message being written: a retried or double-clicked send is
 // recognised by the server and goes out once.
 let clientKey = crypto.randomUUID()
 
 const title = computed(() => {
   if (!detail.value) return ''
-  return detail.value.clients[0]?.name || detail.value.profileName || waPhone(detail.value.phone)
+  return detail.value.savedName || detail.value.clients[0]?.name || detail.value.profileName || waPhone(detail.value.phone)
 })
 
 // A poll that started before a view switch must not repaint the old view.
@@ -316,7 +429,11 @@ const latestConversations = latestOnly()
 async function loadList({ silent = false } = {}) {
   if (!silent) { loadingList.value = true; listError.value = '' }
   try {
-    const r = await latestConversations(() => get(`/api/whatsapp/conversations?view=${view.value}`))
+    // Search words travel in the body: an address is kept in request logs.
+    const label = labelFilter.value
+    const r = await latestConversations(() => (searching.value
+      ? post('/api/whatsapp/conversations/search', { q: query.value.trim(), label })
+      : get(`/api/whatsapp/conversations?view=${view.value}${label ? `&label=${label}` : ''}`)))
     if (!r.current) return
     conversations.value = r.value
     listError.value = ''
@@ -355,6 +472,10 @@ function select(id) {
     actionError.value = ''
     notesOpen.value = false
     confirmKey.value = ''
+    nameEditing.value = false
+    forwarding.value = null
+    // A file attached for one client must never follow to the next chat.
+    removeAttachment()
     clientKey = crypto.randomUUID()
   }
   selectedId.value = id
@@ -375,6 +496,16 @@ function setView(v) {
   loadList()
 }
 
+// Typing searches after a short pause; the label filter applies at once.
+let searchTimer = null
+watch(() => query.value.trim(), (now, before) => {
+  clearTimeout(searchTimer)
+  // One letter is not a search, and neither is the pause before the second.
+  if (now.length < 2 && before.length < 2) return
+  searchTimer = setTimeout(() => loadList(), now.length < 2 ? 0 : 250)
+})
+watch(labelFilter, () => loadList())
+
 async function refresh() {
   await loadList()
   await loadDetail({ silent: true })
@@ -382,25 +513,122 @@ async function refresh() {
 
 async function send() {
   const body = draft.value.trim()
-  if (!body || busy.value === 'send') return
+  const file = attachment.value
+  if ((!body && !file) || attaching.value || busy.value === 'send') return
   busy.value = 'send'
   sendError.value = ''
   try {
-    const r = await post(`/api/whatsapp/conversations/${selectedId.value}/messages`, { body, clientKey })
+    const r = await post(`/api/whatsapp/conversations/${selectedId.value}/messages`, { body, clientKey, ...(file ? { mediaId: file.id } : {}) })
     if (r.message.status === 'failed') {
+      // Not sent: the words and the file stay, ready to try again.
       sendError.value = r.message.error || t('reply.rejected')
     } else {
       draft.value = ''
+      attachment.value = null
     }
     clientKey = crypto.randomUUID()
     await Promise.all([loadDetail({ scroll: true }), loadList({ silent: true })])
   } catch (err) {
     // Same key on the next try: if this one did reach the server, it is not sent twice.
-    sendError.value = err.message || t('reply.failed')
+    if (err.code === 'attachment_gone') { attachment.value = null; sendError.value = t('attach.gone') }
+    else sendError.value = err.message || t('reply.failed')
     await loadDetail({ silent: true })
   } finally {
     busy.value = ''
   }
+}
+
+// --- attaching a file ------------------------------------------------------------
+// The file goes to the portal as soon as it is chosen, so sending is one
+// step and a refusal (too large, not a kind WhatsApp takes) is said at once.
+const ATTACH_ERRORS = { type: 'attach.bad_type', bad_type: 'attach.bad_type', size: 'attach.too_large', too_large: 'attach.too_large', photo_size: 'attach.photo_too_large' }
+async function attach(file) {
+  if (!file || attaching.value || busy.value === 'send') return
+  sendError.value = ''
+  const problem = attachProblem(file)
+  if (problem) { sendError.value = t(ATTACH_ERRORS[problem]); return }
+  const forChat = selectedId.value
+  attaching.value = file.name
+  try {
+    const saved = await uploadAttachment(file)
+    // Moved to another chat while it uploaded: it is not for this one.
+    if (selectedId.value !== forChat) { del(`/api/whatsapp/uploads/${saved.id}`).catch(() => {}); return }
+    removeAttachment()
+    attachment.value = saved
+    nextTick(() => replyField.value?.focus())
+  } catch (err) {
+    if (selectedId.value === forChat) sendError.value = ATTACH_ERRORS[err.code] ? t(ATTACH_ERRORS[err.code]) : (err.message || t('attach.failed'))
+  } finally {
+    attaching.value = ''
+  }
+}
+function onPick(e) {
+  attach(e.target.files?.[0])
+  e.target.value = '' // the same file can be chosen again
+}
+const onDrop = (e) => attach(e.dataTransfer?.files?.[0])
+// A pasted screenshot or copied file. Pasted text is left to the box.
+function onPaste(e) {
+  const file = [...(e.clipboardData?.files ?? [])][0]
+  if (!file) return
+  e.preventDefault()
+  attach(file)
+}
+// Taken back: the copy on the server goes too (it would go on its own in an hour).
+function removeAttachment() {
+  const file = attachment.value
+  if (!file) return
+  attachment.value = null
+  del(`/api/whatsapp/uploads/${file.id}`).catch(() => {})
+}
+
+// --- the saved name, labels, forwarding ------------------------------------------
+function startName() {
+  nameDraft.value = detail.value?.savedName || ''
+  nameEditing.value = true
+  nextTick(() => { nameField.value?.focus(); nameField.value?.select() })
+}
+function stopName() {
+  nameEditing.value = false
+  nextTick(() => nameBtn.value?.focus())
+}
+async function saveName() {
+  const name = nameDraft.value.trim()
+  let saved = false
+  await act('name', async () => {
+    await put(`/api/whatsapp/conversations/${selectedId.value}/name`, { name })
+    saved = true
+  })
+  if (!saved) return
+  stopName()
+  toast({ text: t(name ? 'name.saved' : 'name.cleared') })
+}
+
+function loadLabels() {
+  get('/api/whatsapp/labels').then((rows) => {
+    labels.value = rows
+    // The label being filtered by was deleted: back to every chat.
+    if (labelFilter.value && !rows.some((l) => l.id === labelFilter.value)) labelFilter.value = null
+  }).catch(() => {})
+}
+function onLabelsChanged() {
+  loadLabels()
+  loadDetail({ silent: true })
+  loadList({ silent: true })
+}
+
+// What can be forwarded: words, or a file the portal holds. Not a payment
+// reminder, a sticker, or a reply of ours that never went out.
+function canForward(m) {
+  if (!can('whatsapp.send') || m.kind === 'reminder') return false
+  if (m.direction === 'out' && !['sent', 'delivered', 'read'].includes(m.status)) return false
+  if (m.media) return m.media.status === 'stored' && m.media.kind !== 'sticker'
+  return Boolean(m.body)
+}
+function onForwarded({ name }) {
+  forwarding.value = null
+  toast({ text: t('forward.done', { name }) })
+  loadList({ silent: true })
 }
 
 async function act(name, fn) {
@@ -519,6 +747,7 @@ onMounted(async () => {
   get('/api/whatsapp/status').then((s) => { status.value = s }).catch(() => {})
   if (can('whatsapp.manage')) get('/api/whatsapp/assignees').then((a) => { assignees.value = a }).catch(() => {})
   loadHiddenCount()
+  loadLabels()
   listen()
   await loadList()
   if (selectedId.value) loadDetail({ scroll: true })
@@ -537,7 +766,7 @@ onActivated(() => {
   poll.tick()
 })
 onDeactivated(() => { active.value = false; unlisten() })
-onUnmounted(unlisten)
+onUnmounted(() => { unlisten(); clearTimeout(searchTimer) })
 
 </script>
 
@@ -547,6 +776,24 @@ onUnmounted(unlisten)
 .wa-body { font-size: calc(0.875rem * var(--wa-s, 1)); }
 .wa-sub { font-size: calc(0.75rem * var(--wa-s, 1)); }
 .wa-meta { font-size: calc(11px * var(--wa-s, 1)); }
+/* The search box and the label filter: the portal's field, at list size. */
+.wa-search { padding: 0.5rem 2.25rem 0.5rem 2rem; font-size: 0.875rem; }
+.wa-select {
+  max-width: 9rem; min-width: 0; padding: 0.5rem 0.5rem; border-radius: 0.75rem;
+  background: var(--input-bg); border: 1px solid var(--input-border); color: var(--text-primary);
+  font-family: var(--font-ui); font-size: 0.75rem; text-overflow: ellipsis;
+}
+.wa-select:focus { outline: none; border-color: var(--primary-ring); box-shadow: 0 0 0 2px var(--focus-ring); }
+.wa-name-field { flex: 1 1 12rem; min-width: 0; max-width: 22rem; padding: 0.5rem 0.75rem; font-size: 0.9375rem; }
+/* A phone zooms the page when a field's text is under 16px. */
+@media (pointer: coarse) {
+  .wa-search, .wa-select, .wa-name-field { font-size: 1rem; }
+  /* The small round "clear" and "remove" buttons: room for a finger. */
+  .wa-tap { width: 2.25rem; height: 2.25rem; }
+}
+/* Where a search matched: weight and the theme's own highlight, not a
+   colour of its own. */
+.wa-mark { background-color: var(--warning-soft); color: var(--text-primary); font-weight: 600; border-radius: 0.125rem; padding: 0 0.0625rem; }
 /* The unread dot stays level with the name as it grows. */
 .wa-dot { margin-top: calc(0.375rem * var(--wa-s, 1)); }
 
@@ -555,5 +802,9 @@ onUnmounted(unlisten)
 @media (hover: hover) and (pointer: fine) {
   .wa-del { opacity: 0; }
   .group:hover .wa-del, .group:focus-within .wa-del { opacity: 1; }
+}
+/* On touch the two sit side by side under a message: room for a finger. */
+@media (pointer: coarse) {
+  .wa-del { min-width: 2.25rem; min-height: 2.25rem; display: inline-flex; align-items: center; justify-content: center; }
 }
 </style>
