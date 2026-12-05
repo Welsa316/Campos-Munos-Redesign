@@ -322,3 +322,31 @@ The rest were fixed on `fix/review-p2-portal` (#58, #64-#78, #81, #83,
   is slightly soft on a 2x screen. Revisit if anyone notices.
 - #53: the `rc_calls.legs` column is no longer written or read; dropping
   it is a migration for later.
+
+## WhatsApp inbox: files, search, labels, forwarding (2026-12-04)
+
+Built on `feat/whatsapp-inbox-media`. Left out, by name:
+
+- **Group chats.** Not possible for this number: Meta's Groups API needs an
+  Official Business Account and does not cover numbers on the Business app.
+- **Phone calls.** Meta's Calling API needs a messaging limit of 2,000; the
+  number's is 250 until business verification goes through. Then it is a
+  build of its own (answering in the browser, or SIP to the office phones),
+  incoming calls only in the US.
+- **Writing after 24 hours.** WhatsApp's rule. The workaround is a "Message
+  client" button that sends an approved template; it needs a template
+  approved by Meta first (the firm's side), then a small build.
+- **File retention and size.** Files are kept in Postgres (`wa_media`) with no
+  retention window, like `whatsapp_events` (#52 above). If the database grows
+  faster than is comfortable, move the bytes to object storage; nothing
+  outside `server/whatsapp/media.js` reads them.
+- **Opening a PDF in the page.** Documents download; they do not preview.
+  (An installed app hands a new window to the operating system.)
+- **Sending video or a voice note recorded in the portal.** Only forwarding
+  sends those today.
+- **`sr-only` text inside a scrolling list.** The chat list's own
+  "Waiting for a reply" text is absolutely positioned inside a scroll box
+  with no positioned ancestor, the pattern that made the page itself scroll
+  when a file card did it (fixed there). Harmless at today's list lengths;
+  give the list `position: relative` when next touched.
+
