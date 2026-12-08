@@ -120,12 +120,13 @@ const { updateProfile, profile } = useAuth()
 const signIn = (role) => updateProfile({ email: `${role}@localhost.test`, role, capabilities: [...resolveCapabilities({ role })] })
 after(() => { profile.value = { ...profile.value, capabilities: [] } })
 
-test('the dock offers an Office Manager their five sections and marks the one they are on', async () => {
+// Four since WhatsApp joined the one Inbox (it was five, with WhatsApp its own section).
+test('the dock offers an Office Manager their four sections and marks the one they are on', async () => {
   signIn('office_manager')
   const html = await renderVue('components/portal/PortalDock.vue', { route: 'Calls' })
   const dock = html.slice(0, html.indexOf('dock-menu-button'))
   const links = [...dock.matchAll(/<a [^>]*aria-label="([^"]+)"/g)].map((m) => m[1].replace(', new', ''))
-  assert.deepEqual(links, ['Home', 'Updates', 'Messages', 'WhatsApp', 'Calls'])
+  assert.deepEqual(links, ['Home', 'Updates', 'Inbox', 'Calls'])
   assert.match(dock, /<a [^>]*aria-label="Calls"[^>]*aria-current="page"|<a [^>]*aria-current="page"[^>]*aria-label="Calls"/)
   assert.equal(dock.match(/aria-current="page"/g).length, 1, 'only the current section')
   for (const action of ['Change password', 'Desktop notifications', 'Sign Out']) assert.match(dock, new RegExp(`aria-label="${action}"`))

@@ -90,6 +90,17 @@
               <span class="w-1.5 h-1.5 rounded-full bg-brand-red" aria-hidden="true"></span>
               {{ t('list.unread') }}
             </span>
+            <!-- Start (or open) a text conversation with this person. The server
+                 decides whether a text may go: they wrote first, or agreed on the form. -->
+            <button
+              v-if="texting && canText && submission.phone"
+              type="button"
+              @click="$emit('text', submission.id)"
+              class="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-ui font-semibold text-gray-600 hover:text-brand-navy hover:bg-brand-surface transition-colors"
+              :title="ti('lead.text.title')"
+            >
+              <FaIcon name="comment-sms" class="text-sm" /><span class="hidden sm:inline">{{ ti('lead.text') }}</span><span class="sr-only sm:hidden">{{ ti('lead.text.title') }}</span>
+            </button>
             <button
               v-if="submission.is_read && canManage"
               @click="markUnread"
@@ -261,6 +272,7 @@ import { consultationLabel } from '../../data/consultationTypes.js'
 import { countryLabel } from '../../data/countries.js'
 import { useT } from '../../i18n/translator.js'
 import { MESSAGES } from '../../i18n/messages.js'
+import { INBOX } from '../../i18n/inbox.js'
 import { threadDate } from './messagesText.js'
 import { campaignRows } from './campaignText.js'
 import { formatPhone, telHref } from '../../utils/phone.js'
@@ -277,6 +289,7 @@ import { entryColor } from '../colors/entryColorStore.js'
 import LeadAutomation from '../../modules/automation/LeadAutomation.vue'
 
 const { t, lang } = useT(MESSAGES)
+const { t: ti } = useT(INBOX)
 const formatCountry = (code) => countryLabel(code, lang.value)
 
 const props = defineProps({
@@ -284,13 +297,17 @@ const props = defineProps({
   showBack: { type: Boolean, default: false },
   // Set when the front desk opened this lead via the notes button in the list.
   startWithNotesOpen: { type: Boolean, default: false },
+  // Texts are read into the portal (the inbox lists them as a channel): offer to text this person.
+  texting: { type: Boolean, default: false },
 })
 
-const emit = defineEmits(['replied', 'back', 'archived', 'unread', 'setStatus', 'noteAdded'])
+const emit = defineEmits(['replied', 'back', 'archived', 'unread', 'setStatus', 'noteAdded', 'text'])
 
 const { patch, post, del } = useApi()
 // Read-only accounts (crm.view alone) see the lead but cannot change it.
 const canManage = computed(() => can('crm.manage'))
+// Texting from the portal is its own permission.
+const canText = computed(() => can('sms.send'))
 // Callback reminders on a lead: whoever works leads, or answers the phones.
 const canRemind = computed(() => can('crm.view') && (can('crm.manage') || can('calls.exclude')))
 // The lead's shared colour (components/colors/); the same people can change it.

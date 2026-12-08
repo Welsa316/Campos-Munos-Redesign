@@ -13,6 +13,7 @@ import { purgeActivity, ACTIVITY_RETENTION_DAYS } from './activity/recorder.js'
 import { startReminderScheduler } from './billing/scheduler.js'
 import { sweepPendingReplies } from './whatsapp/inbox.js'
 import { copyMediaSoon, purgeUnsentUploads } from './whatsapp/media.js'
+import { syncSmsMessages, sweepPendingTexts, smsInboxEnabled, SYNC_EVERY_MS } from './sms/inbox.js'
 import logger from './logger.js'
 import { emailConfigProblems } from './utils/emailConfig.js'
 import { pushConfig } from './push/config.js'
@@ -151,6 +152,35 @@ async function copyWhatsAppFiles() {
   }
 }
 schedule(copyWhatsAppFiles, 45 * 1000, 3 * 60 * 1000)
+
+// Text messages for the staff inbox (server/sms/inbox.js): read from
+// RingCentral's message store every half minute, both directions, the last 90
+// days on the first run. OFF unless SMS_INBOX_ENABLED is exactly 'true' (a
+// developer machine's server/.env points at production, and must not start
+// reading the firm's texts into it). Reading only: sending from the portal
+// has its own switch, SMS_INBOX_SENDING_ENABLED.
+if (smsInboxEnabled(process.env)) {
+  const { loadRingCentralConfig } = await import('./integrations/ringcentral/config.js')
+  const { createRingCentralSms } = await import('./integrations/ringcentral/sms.js')
+  let reading = false
+  const readTexts = async () => {
+    if (reading) return
+    reading = true
+    try {
+      const rc = loadRingCentralConfig(process.env)
+      if (rc.configured) await syncSmsMessages(getPool(), createRingCentralSms(getPool(), rc, { env: process.env }), { log: logger })
+      const n = await sweepPendingTexts(getPool())
+      if (n) logger.warn({ texts: n }, 'Texts left pending were marked unknown')
+    } catch (err) {
+      // not_connected and the like: said once a run, with no numbers or text.
+      logger.warn({ err: { name: err?.name, code: err?.code } }, 'Reading texts into the inbox failed')
+    } finally {
+      reading = false
+    }
+  }
+  schedule(readTexts, 40 * 1000, SYNC_EVERY_MS)
+  logger.info('Text inbox reading on (SMS_INBOX_ENABLED=true)')
+}
 
 // Payment reminders: drafts + sending of approved reminders (never unapproved).
 startReminderScheduler({ pool: getPool(), env: process.env, log: logger })

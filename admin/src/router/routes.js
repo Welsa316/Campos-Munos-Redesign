@@ -18,10 +18,12 @@ export const routes = [
   { path: '/', name: 'Home', component: () => import('../views/DashboardView.vue'),
     meta: { requiresAuth: true, module: 'home', title: 'Home' } },
 
-  // Messages module: lead inbox + contacts pipeline (at '/' before the home
-  // dashboard). ?lead=<id> opens one lead.
+  // The one inbox: website messages, WhatsApp chats and texts in one list,
+  // plus the contacts pipeline for website leads. Open to an account that
+  // may read any of the three. ?lead=<id>, ?wa=<id> and ?sms=<id> open one
+  // conversation.
   { path: '/inbox', name: 'Inbox', component: () => import('../views/InboxView.vue'),
-    meta: { requiresAuth: true, module: 'messages', capability: 'crm.view' } },
+    meta: { requiresAuth: true, module: 'messages', capability: ['crm.view', 'whatsapp.view', 'sms.view'] } },
 
   // Updates: what changed in the portal, for the parts each account can open.
   { path: '/updates', name: 'Updates', component: () => import('../views/UpdatesView.vue'),
@@ -31,9 +33,10 @@ export const routes = [
   { path: '/calls', name: 'Calls', component: () => import('../modules/calls/CallsView.vue'),
     meta: { requiresAuth: true, module: 'calls', capability: 'calls.view', title: 'Calls' } },
 
-  // WhatsApp module: the shared conversation inbox.
-  { path: '/whatsapp/:id(\\d+)?', name: 'WhatsApp', component: () => import('../modules/whatsapp/WhatsAppView.vue'),
-    meta: { requiresAuth: true, module: 'whatsapp', capability: 'whatsapp.view', title: 'WhatsApp' } },
+  // WhatsApp used to be its own section. Its address still works (old
+  // links, bookmarks, the activity log) and opens the chat in the inbox.
+  { path: '/whatsapp/:id(\\d+)?', name: 'WhatsApp',
+    redirect: (to) => ({ name: 'Inbox', query: to.params.id ? { wa: String(to.params.id) } : {} }) },
 
   // Billing module: eImmigration imports, invoices, matching, monday.com sync.
   { path: '/billing', component: () => import('../modules/billing/BillingLayout.vue'),

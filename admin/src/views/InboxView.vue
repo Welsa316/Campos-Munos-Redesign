@@ -16,7 +16,8 @@
         <!-- Always in the document (announced, and focused after a move here);
              shown from 1280px. -->
         <h1 class="font-heading text-lg text-brand-navy tracking-tight sr-only xl:not-sr-only whitespace-nowrap">{{ t('inbox.heading') }}</h1>
-        <div class="hidden md:flex bg-gray-100 ring-1 ring-gray-200 rounded-lg p-0.5 xl:ml-1" role="group" :aria-label="t('inbox.show')">
+        <!-- Contacts is the book of website leads: for accounts that read them. -->
+        <div v-if="can('crm.view')" class="hidden md:flex bg-gray-100 ring-1 ring-gray-200 rounded-lg p-0.5 xl:ml-1" role="group" :aria-label="t('inbox.show')">
           <button
             type="button"
             @click="changeView('inbox')"
@@ -100,7 +101,7 @@
 
     <!-- Phones: the Inbox/Contacts switch on its own row, full width, with
          the unread count inside Inbox. -->
-    <div class="md:hidden flex-shrink-0 bg-brand-surface border-b border-gray-200 px-4 py-2">
+    <div v-if="can('crm.view')" class="md:hidden flex-shrink-0 bg-brand-surface border-b border-gray-200 px-4 py-2">
       <div class="flex bg-gray-100 ring-1 ring-gray-200 rounded-lg p-0.5" role="group" :aria-label="t('inbox.show')">
         <button
           type="button"
@@ -135,7 +136,7 @@
     <!-- Full-screen loading/error only when there's nothing to show yet. A manual
          refresh or view switch with data already loaded updates in place instead
          of tearing down the open conversation + reply draft. -->
-    <div v-if="loadingList && submissions.length === 0" class="flex-1 flex items-center justify-center">
+    <div v-if="viewMode === 'contacts' && loadingList && submissions.length === 0" class="flex-1 flex items-center justify-center">
       <div class="text-center">
         <i class="fa-solid fa-spinner fa-spin text-2xl text-brand-navy mb-3" aria-hidden="true"></i>
         <p class="text-gray-500 text-sm font-ui">{{ t('loading_messages') }}</p>
@@ -143,7 +144,7 @@
     </div>
 
     <!-- Error state -->
-    <div v-else-if="listError && submissions.length === 0" class="flex-1 flex items-center justify-center">
+    <div v-else-if="viewMode === 'contacts' && listError && submissions.length === 0" class="flex-1 flex items-center justify-center">
       <div class="text-center">
         <i class="fa-solid fa-exclamation-triangle text-2xl text-brand-red mb-3" aria-hidden="true"></i>
         <p class="text-gray-500 text-sm font-ui mb-4">{{ t('load_failed') }}</p>
@@ -181,53 +182,44 @@
             @unread="handleUnread"
             @setStatus="updateStatus"
             @noteAdded="refreshSelected"
+            :texting="textsOn"
+            @text="textLead"
           />
         </div>
       </div>
     </div>
 
-    <!-- Main content — two panel layout -->
+    <!-- The one inbox: website messages, WhatsApp chats and texts in one
+         list (modules/inbox/InboxList.vue), and the open conversation beside
+         it, drawn by its own channel. -->
     <div v-else class="flex-1 flex overflow-hidden">
-      <!-- Left panel -->
-      <div :class="[
-        'w-full lg:w-[380px] lg:flex-shrink-0 flex flex-col',
-        selectedId !== null ? 'hidden lg:flex' : 'flex'
-      ]">
-        <SubmissionList
-          ref="listRef"
-          :submissions="submissions"
-          :selectedId="selectedId"
-          :viewMode="viewMode"
-          :refreshing="loadingList"
-          :total="total"
-          :loadingOlder="loadingOlder"
-          @loadOlder="loadOlder"
-          @select="selectSubmission"
-          @refresh="fetchSubmissions"
-          @changeView="changeView"
-          @setStatus="updateStatus"
-          @openNotes="openNotes"
-        />
+      <div :class="['w-full lg:w-[380px] lg:flex-shrink-0 flex flex-col min-h-0', sel ? 'hidden lg:flex' : 'flex']">
+        <InboxList ref="listRef" :selected="sel" @select="openTarget" @hidden="hiddenOpen = true" @waiting="waiting = $event" />
       </div>
 
-      <!-- Right panel -->
-      <div :class="[
-        'flex-1 flex flex-col min-w-0',
-        selectedId === null ? 'hidden lg:flex' : 'flex'
-      ]">
+      <div :class="['flex-1 flex flex-col min-w-0 min-h-0', sel ? 'flex' : 'hidden lg:flex']">
+        <WhatsAppView v-if="sel?.channel === 'whatsapp'" :key="`wa-${sel.id}`" embedded :conversation-id="sel.id"
+          @back="closeTarget" @gone="onChatGone" @changed="refreshList" />
+        <SmsThread v-else-if="sel?.channel === 'sms'" :key="`sms-${sel.id}`" :conversation-id="sel.id"
+          @back="closeTarget" @changed="refreshList" @open="openTarget" />
         <SubmissionDetail
+          v-else
           :submission="selectedSubmission"
           :showBack="true"
           :startWithNotesOpen="notesRequestedFor === selectedId"
           @replied="handleReplied"
-          @back="selectedId = null"
+          @back="closeTarget"
           @archived="handleArchived"
           @unread="handleUnread"
           @setStatus="updateStatus"
           @noteAdded="refreshSelected"
+          :texting="textsOn"
+          @text="textLead"
         />
       </div>
     </div>
+
+    <HiddenNumbersDialog v-if="can('whatsapp.delete')" :open="hiddenOpen" :wa-phone="waPhone" @close="hiddenOpen = false" @changed="refreshList" />
   </div>
 </template>
 
@@ -240,7 +232,13 @@ import { useRouter, useRoute } from 'vue-router'
 import { useAuth } from '../composables/useAuth.js'
 import { useApi, rawFetch, goToLogin, latestOnly } from '../composables/useApi.js'
 import { trapTab, rememberFocus } from '../utils/focusTrap.js'
-import SubmissionList from '../components/messages/SubmissionList.vue'
+import InboxList from '../modules/inbox/InboxList.vue'
+import SmsThread from '../modules/inbox/SmsThread.vue'
+import WhatsAppView from '../modules/whatsapp/WhatsAppView.vue'
+import HiddenNumbersDialog from '../modules/whatsapp/HiddenNumbersDialog.vue'
+import { targetFromQuery, totalWaiting } from '../modules/inbox/channels.js'
+import { formatPhone } from '../utils/phone.js'
+import { toast } from '../composables/useToast.js'
 import SubmissionDetail from '../components/messages/SubmissionDetail.vue'
 import ContactsTable from '../components/messages/ContactsTable.vue'
 import FaIcon from '../components/FaIcon.vue'
@@ -254,7 +252,7 @@ const { t } = useT(MESSAGES)
 const router = useRouter()
 const route = useRoute()
 const { adminEmail, can } = useAuth()
-const { get, patch } = useApi()
+const { get, patch, post } = useApi()
 
 const submissions = ref([])
 const selectedId = ref(null)
@@ -281,7 +279,51 @@ const exportFailed = ref(false)
 const listRef = ref(null)
 const notesRequestedFor = ref(null)
 
-const unreadCount = computed(() => submissions.value.filter(s => !s.is_read).length)
+// The conversation open beside the list: { channel: 'web' | 'whatsapp' | 'sms', id }.
+// A website message also has selectedId / selectedSubmission, as before.
+const sel = ref(null)
+// Who is waiting, per channel, as the list last read it: the header's
+// count and the tab's title.
+const waiting = ref({})
+const hiddenOpen = ref(false)
+const unreadCount = computed(() => totalWaiting(waiting.value))
+// Texts are a channel here once the portal reads them: the list's counts name the channels it has.
+const textsOn = computed(() => 'sms' in waiting.value)
+const refreshList = () => listRef.value?.refresh?.({ silent: true })
+// Meta's and RingCentral's numbers are digits with a country code.
+const waPhone = (d) => (/^1\d{10}$/.test(String(d)) ? formatPhone(d) : `+${d}`)
+
+function openTarget(target) {
+  if (!target) return
+  notesRequestedFor.value = null
+  if (target.channel === 'web') {
+    sel.value = target
+    selectSubmission(target.id)
+  } else {
+    selectedId.value = null
+    selectedSubmission.value = null
+    sel.value = target
+  }
+}
+function closeTarget() {
+  sel.value = null
+  selectedId.value = null
+  selectedSubmission.value = null
+}
+function onChatGone() {
+  closeTarget()
+  refreshList()
+}
+// A website lead's text conversation: opened, or made when they agreed to be texted.
+async function textLead(leadId) {
+  try {
+    const r = await post('/api/sms/conversations', { leadId })
+    openTarget({ channel: 'sms', id: r.id })
+    refreshList()
+  } catch (err) {
+    toast({ text: err.message || t('notice.open'), tone: 'error' })
+  }
+}
 
 // Header actions (whole class names, so Tailwind sees them), and the More
 // menu that holds them below 1024px: closes on a choice, outside, or Esc.
@@ -384,13 +426,14 @@ function setTitle() {
 }
 watchEffect(() => { if (active.value) setTitle() })
 
-// Opened from elsewhere in the portal (a call matched to this lead).
+// Opened from elsewhere in the portal or from a notification: ?lead= (a
+// website message), ?wa= (a WhatsApp chat), ?sms= (a text conversation).
 function openLinkedLead() {
-  const lead = Number(route.query.lead)
-  if (Number.isInteger(lead) && lead > 0) {
-    selectSubmission(lead)
-    router.replace({ query: {} })
-  }
+  const target = targetFromQuery(route.query)
+  if (!target) return
+  if (viewMode.value !== 'inbox') viewMode.value = 'inbox'
+  openTarget(target)
+  router.replace({ query: {} })
 }
 function listen() {
   poll.start()
@@ -424,6 +467,8 @@ onUnmounted(unlisten)
 // `silent` is the background refresh: it must not flash the loading state, show
 // an error banner on a transient blip, or spin the refresh button.
 async function fetchSubmissions({ silent = false } = {}) {
+  // An account with WhatsApp or texts but no website messages has none to read.
+  if (!can('crm.view')) { loadingList.value = false; return }
   if (!silent) {
     loadingList.value = true
     listError.value = false
@@ -492,6 +537,7 @@ function switchList() {
   older.value = []
   total.value = null
   seeded = false
+  sel.value = null
   selectedId.value = null
   selectedSubmission.value = null
   fetchSubmissions()
@@ -510,6 +556,7 @@ async function selectSubmission(id) {
     if (selectedId.value === id) {
       selectedSubmission.value = null
       selectedId.value = null
+      if (sel.value?.channel === 'web') sel.value = null
       inboxNotice.value = t('notice.open')
     }
     return
@@ -521,10 +568,12 @@ async function selectSubmission(id) {
   const sub = submissions.value.find(s => s.id === id)
   // Read-only accounts look without changing what colleagues see as unread.
   // A failed mark-read leaves the lead open; it just stays unread.
-  if (sub && !sub.is_read && can('crm.manage')) {
+  // (The lead itself says whether it is unread: the inbox list may not have it loaded.)
+  if (r.value.is_read === false && can('crm.manage')) {
     try {
       await patch(`/api/submissions/${id}/read`)
-      sub.is_read = true
+      if (sub) sub.is_read = true
+      refreshList()
       // Keep the open detail in step with the list so it doesn't keep showing the
       // "Unread" pill (and hide the mark-unread button) on the just-opened message.
       if (selectedSubmission.value && selectedSubmission.value.id === id) {
@@ -549,6 +598,7 @@ async function updateStatus({ id, status }) {
 
   try {
     await patch(`/api/submissions/${id}/status`, { status })
+    refreshList()
   } catch (err) {
     if (row) row.status = previous
     if (selectedSubmission.value?.id === id) selectedSubmission.value.status = previous
@@ -580,12 +630,6 @@ watch(selectedSubmission, async (sub) => {
   if (panel && !panel.contains(document.activeElement)) panel.querySelector('button:not([tabindex="-1"]), a[href]')?.focus()
 })
 
-// The notes button in the list opens the lead with its log already expanded.
-function openNotes(id) {
-  notesRequestedFor.value = id
-  selectSubmission(id)
-}
-
 // Sending a reply advances a 'new' lead to 'contacted' server-side — reflect
 // that in the list without waiting for the next poll.
 async function handleReplied(result) {
@@ -594,6 +638,7 @@ async function handleReplied(result) {
     if (row) row.status = result.status
     if (selectedSubmission.value) selectedSubmission.value.status = result.status
   }
+  refreshList()
   await refreshSelected()
 }
 
@@ -610,8 +655,10 @@ async function refreshSelected({ silent = false } = {}) {
 }
 
 async function handleArchived() {
+  sel.value = null
   selectedId.value = null
   selectedSubmission.value = null
+  refreshList()
   await fetchSubmissions()
   // The detail (and its focused archive button) just unmounted — move focus to a
   // stable control in the list instead of letting it fall to <body>.
@@ -626,6 +673,7 @@ function handleUnread(id) {
   if (selectedSubmission.value && selectedSubmission.value.id === id) {
     selectedSubmission.value.is_read = false
   }
+  refreshList()
 }
 
 let exportMsgTimer = null

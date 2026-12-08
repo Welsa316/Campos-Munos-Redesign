@@ -86,8 +86,13 @@ import {
   faMicrophone,
   faVideo,
   faPlus,
+  faGlobe,
+  faCommentSms,
+  faLayerGroup,
   faBars,
 } from '@fortawesome/free-solid-svg-icons'
+// One brand mark: the channel a conversation came through must be recognisable at a glance.
+import { faWhatsapp } from '@fortawesome/free-brands-svg-icons'
 
 export const ICONS = [
   faArchive, faArrowLeft, faArrowRightFromBracket, faBell, faBellSlash, faBriefcase,
@@ -101,6 +106,7 @@ export const ICONS = [
   faBolt, faCalendarCheck, faCalendarXmark, faPause, faPlay, faGear, faUserCheck,
   faEyeSlash,
   faPaperclip, faShare, faTag, faFileLines, faImage, faMicrophone, faVideo, faPlus,
+  faGlobe, faCommentSms, faLayerGroup, faWhatsapp,
   faBars,
 ]
 

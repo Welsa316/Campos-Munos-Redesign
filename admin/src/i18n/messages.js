@@ -10,10 +10,10 @@
 export const MESSAGES = {
   en: {
     // InboxView: header and page
-    'inbox.heading': 'Client Messages',
-    'inbox.doc_title': 'Client Messages',
+    'inbox.heading': 'Inbox',
+    'inbox.doc_title': 'Inbox',
     'inbox.show': 'Show',
-    'inbox.tab.inbox': 'Inbox',
+    'inbox.tab.inbox': 'Messages',
     'inbox.tab.contacts': 'Contacts',
     'inbox.unread_sr': ' unread',
     'alerts.title': 'Get a desktop alert when a new inquiry arrives',
@@ -177,10 +177,10 @@ export const MESSAGES = {
   },
 
   es: {
-    'inbox.heading': 'Mensajes de clientes',
-    'inbox.doc_title': 'Mensajes de clientes',
+    'inbox.heading': 'Bandeja de entrada',
+    'inbox.doc_title': 'Bandeja de entrada',
     'inbox.show': 'Mostrar',
-    'inbox.tab.inbox': 'Bandeja de entrada',
+    'inbox.tab.inbox': 'Mensajes',
     'inbox.tab.contacts': 'Contactos',
     'inbox.unread_sr': ' sin leer',
     'alerts.title': 'Reciba un aviso en el escritorio cuando llegue una consulta nueva',
