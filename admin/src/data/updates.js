@@ -24,8 +24,7 @@ export const SECTIONS = {
 export const UPDATES = [
   {
     id: 'one-inbox',
-    // Placeholder until the deploy: set to the go-live time when this merges.
-    at: '2026-12-09T06:00:00Z',
+    at: '2026-12-08T22:54:00Z',
     section: 'messages',
     any: ['crm.view', 'whatsapp.view', 'sms.view'],
     title: 'One Inbox for website messages, WhatsApp and texts',
