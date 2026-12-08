@@ -165,7 +165,8 @@ export async function setExtension(db, row, extensionId, actor) {
   const id = extensionId == null || extensionId === '' ? null : String(extensionId).trim()
   if (id !== null) {
     if (!/^\d{1,20}$/.test(id)) throw new TeamError('Choose an extension from the list')
-    const ext = (await db.query('SELECT id FROM rc_extensions WHERE id = $1', [id])).rows[0]
+    // Only an extension RingCentral has now: a removed one is kept for its old calls.
+    const ext = (await db.query('SELECT id FROM rc_extensions WHERE id = $1 AND removed_at IS NULL', [id])).rows[0]
     if (!ext) throw new TeamError('That extension is not in RingCentral’s extension list', 404)
     const taken = (await db.query('SELECT email FROM admin_users WHERE rc_extension_id = $1 AND id <> $2', [id, row.id])).rows[0]
     if (taken) throw new TeamError(`That extension is already linked to ${taken.email}`, 409)

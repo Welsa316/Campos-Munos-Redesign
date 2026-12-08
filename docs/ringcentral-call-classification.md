@@ -169,13 +169,30 @@ events** → **Register**), RingCentral reports each call as it happens.
 - **When calls are re-read:**
   - on every import, calls whose rules version differs from the current
     `CLASSIFIER_VERSION` (that is, after a change to the rules);
-  - every call, when the extension directory changes;
+  - every call, when the extension directory changes (an extension's number,
+    name or type, or a new extension; not a removal, see below);
   - each call imported in that run.
 - **The one-time 90-day re-read.** When this shipped, the import read 90
   days of RingCentral's log once (`raw_backfilled_at`), so recent calls have
   their full record. Older calls, and any beyond the import's page limit in
   that run, stay **not confirmed** ("imported before RingCentral's full
   record was kept").
+- **Someone removed from RingCentral keeps their past calls.** An extension
+  RingCentral no longer lists stays in `rc_extensions`, marked `removed_at`.
+  The calls it took are still read by what it was, so a person who answered
+  the phone in October still answered it after their account is closed. The
+  lists staff choose a person from (the Calls filter, linking a portal
+  account) offer only people RingCentral has now.
+
+  Until 2026-12-08 a removed extension was deleted instead. When a user was
+  removed on 2026-12-07, the 328 calls they had answered became "not
+  confirmed", and five callers whose missed calls those answers had closed
+  came back into Needs attention. `node scripts/restore-extension.js
+  --number 102 --type User` puts such an extension back from the stored
+  calls (its id is in their steps; RingCentral no longer has it) and reads
+  every call again. Without `--apply yes` it is a trial run that keeps
+  nothing; a database that is not on this computer also needs
+  `--production yes`.
 - **If the extension list cannot be read** (no Read Accounts permission),
   nothing can be confirmed as a person. The page says so, and those calls
   are not confirmed until it can be read.
