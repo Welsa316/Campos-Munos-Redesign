@@ -6,7 +6,7 @@
 // number that keeps calling, such as a staff member's mobile).
 
 import crypto from 'crypto'
-import { openCallKeys, unansweredInbound } from './callLog.js'
+import { openCallKeys, unansweredInbound, neverRangInbound } from './callLog.js'
 
 export const EXCLUSION_REASONS = Object.freeze(['verification', 'staff_test', 'spam', 'other'])
 const NOTE_MAX = 200
@@ -79,7 +79,9 @@ export async function excludeCall(db, { callId, callIds = null, reason, note, sc
   if (reason === 'other' && !text) throw new CallExclusionError('note_required', 'Say why this call needs no callback')
 
   const call = await loadCall(db, callId)
-  if (!unansweredInbound(call)) {
+  // A call that never rang can be marked too (a spam number's calls then
+  // leave the Never rang list), on its own or by its number.
+  if (!unansweredInbound(call) && !neverRangInbound(call)) {
     throw new CallExclusionError('not_unanswered', 'Only missed calls and voicemails can be marked', 409)
   }
   if (scope === 'number') {

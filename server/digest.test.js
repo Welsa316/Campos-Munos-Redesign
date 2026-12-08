@@ -234,6 +234,12 @@ test('phones: the Calls page’s own counts, and nothing for a call with no reco
   await addCall({ when: at('2026-11-29', 14), number: F })
   await addCall({ when: at('2026-11-29', 15), number: F, cls: 'voicemail' })
   assert.deepEqual((await figures()).phones, { ...f.phones, answered: 5, afterHours: 3 })
+  // A call that never rang (it ended at the phone system before any phone was
+  // offered it) is nobody's missed call: in office hours or outside them it
+  // is in no figure, and its number is not a first-time caller (next test).
+  await addCall({ when: at('2026-12-01', 11), number: '+15045550188', cls: 'ended_before_ringing' })
+  await addCall({ when: at('2026-11-29', 16), number: '+15045550188', cls: 'ended_before_ringing' })
+  assert.deepEqual((await figures()).phones, { ...f.phones, answered: 5, afterHours: 3 })
 })
 
 test('first-time callers: new numbers only, and nobody counted twice', { skip: SKIP }, async () => {

@@ -113,7 +113,7 @@ async function addCall({ at, direction = 'inbound', cls = 'not_answered', number
   )
   return Number(r.rows[0].id)
 }
-const UNANSWERED = new Set(['not_answered', 'caller_hung_up', 'ended_before_ringing', 'voicemail'])
+const UNANSWERED = new Set(['not_answered', 'caller_hung_up', 'voicemail'])
 const snapshot = async () => (await db.query(
   `SELECT id, direction, started_at, outcome, classification, classification_evidence, is_primary, counterpart_key FROM rc_calls ORDER BY id`
 )).rows
@@ -304,13 +304,92 @@ test('callback episodes', { skip: SKIP }, async (t) => {
     assert.ok(a.review.every((e) => e.number))
   })
 
+  await t.test('a call that never rang is kept and listed apart: not in Needs attention, not in any missed count', async () => {
+    const SPAM = '+15045550177'
+    const ROSA = '+15045550178'
+    const neverRang = { offeredTo: [], notAnsweredBy: [], stage: null }
+    const before = await attention()
+    const summaryBefore = (await send('GET', '/api/calls/summary')).json.missed
+    const listed = async (outcome, extra = '') => (await send('GET', `/api/calls?${range()}&outcome=${outcome}${extra}`)).json
+
+    // Wednesday morning, office hours. A number that only ever reached the
+    // greeting, twice; and Rosa, who was not answered and then, calling
+    // again, did not get past the phone system.
+    const spam1 = await addCall({ at: '2026-11-04T15:50:00Z', cls: 'ended_before_ringing', number: SPAM, evidence: neverRang })
+    const spam2 = await addCall({ at: '2026-11-04T15:55:00Z', cls: 'ended_before_ringing', number: SPAM, evidence: neverRang })
+    const rosaMissed = await addCall({ at: '2026-11-04T16:00:00Z', number: ROSA })
+    const rosaNeverRang = await addCall({ at: '2026-11-04T16:10:00Z', cls: 'ended_before_ringing', number: ROSA, evidence: neverRang })
+
+    // Needs attention: Rosa, for the one call that reached someone's phone.
+    const a = await attention()
+    assert.deepEqual(episodeOf(a, SPAM), [], 'nobody to call back for a call that never rang')
+    assert.deepEqual(episodeOf(a, ROSA).map((e) => e.callIds), [[rosaMissed]], 'her call that never rang is not one of her unanswered calls')
+    assert.ok(a.review.every((e) => e.number !== SPAM && e.number !== ROSA), 'not in the review group either')
+    assert.equal(a.kpis.needsAttention, before.kpis.needsAttention + 1)
+    assert.equal(a.kpis.openCalls, before.kpis.openCalls + 1)
+    assert.equal(a.kpis.review, before.kpis.review)
+    assert.equal(a.kpis.totalToday, before.kpis.totalToday + 4, 'still calls that came in today')
+    assert.equal(a.counts.attention, before.counts.attention + 1)
+    assert.equal(a.counts.not_returned, before.counts.not_returned + 1)
+
+    // Its own list, newest first, and its own count.
+    const quiet = await listed('never_rang')
+    assert.deepEqual(quiet.calls.map((c) => c.id), [rosaNeverRang, spam2, spam1])
+    assert.equal(quiet.counts.never_rang, 3)
+    for (const c of quiet.calls) {
+      assert.equal(c.neverRang, true)
+      assert.equal(c.needsAttention, false)
+      assert.equal(c.needsReview, false)
+      assert.equal(c.attentionGroup, null)
+      assert.deepEqual(c.notAnsweredBy, [], 'counted against nobody')
+    }
+    // Kept in the log; in no unanswered list.
+    const everything = await allCalls()
+    for (const id of [spam1, spam2, rosaNeverRang]) assert.ok(everything.calls.some((c) => c.id === id), `call ${id} is still in All calls`)
+    for (const view of ['unanswered', 'not_returned', 'missed', 'hung_up', 'voicemail', 'unconfirmed', 'handled']) {
+      const ids = (await listed(view)).calls.map((c) => c.id)
+      for (const id of [spam1, spam2, rosaNeverRang]) assert.ok(!ids.includes(id), `call ${id} is not listed under ${view}`)
+    }
+    assert.ok((await listed('unanswered')).calls.some((c) => c.id === rosaMissed))
+
+    // The Home card (missed calls in office hours): Rosa's one, not four.
+    const summary = (await send('GET', '/api/calls/summary')).json.missed
+    assert.equal(summary.total, summaryBefore.total + 1)
+    assert.equal(summary.notReturned, summaryBefore.notReturned + 1)
+    assert.equal(summary.unconfirmed, summaryBefore.unconfirmed)
+
+    // Nothing to handle, alone or as part of a caller's calls.
+    const refused = await send('POST', `/api/calls/${spam1}/handled`, {})
+    assert.equal(refused.status, 409, refused.text)
+    assert.equal((await send('POST', '/api/calls/episodes/handled', { callIds: [rosaMissed, rosaNeverRang] })).status, 409)
+    assert.equal((await listed('handled')).calls.filter((c) => [spam1, rosaNeverRang].includes(c.id)).length, 0)
+
+    // A later answered call from the number is not "handling" it either.
+    await addCall({ at: '2026-11-04T16:20:00Z', cls: 'answered', number: SPAM })
+    const afterAnswer = await listed('never_rang')
+    assert.equal(afterAnswer.calls.find((c) => c.id === spam1).connectedFollowUp.kind, 'answered_later')
+    assert.ok(!(await listed('handled')).calls.some((c) => c.id === spam1 || c.id === spam2))
+    assert.equal((await attention()).kpis.handledToday, a.kpis.handledToday)
+
+    // Marked as spam by its number: every call from it leaves the list; counted again, they are back.
+    const marked = await send('POST', `/api/calls/${spam1}/exclusion`, { reason: 'spam', scope: 'number' })
+    assert.equal(marked.status, 200, marked.text)
+    const afterMark = await listed('never_rang')
+    assert.deepEqual(afterMark.calls.map((c) => c.id), [rosaNeverRang])
+    assert.equal(afterMark.counts.never_rang, 1)
+    assert.equal((await send('DELETE', `/api/calls/${spam1}/exclusion`)).status, 200)
+    assert.equal((await listed('never_rang')).counts.never_rang, 3)
+  })
+
   await t.test('every call’s follow-up decision matches the list it is in', async () => {
     const all = await allCalls()
     assert.ok(all.calls.length > 10)
     for (const c of all.calls) {
       assert.equal(decisionOf(c) === 'confirmed_unanswered', c.needsAttention, `call ${c.id}`)
       assert.equal(decisionOf(c) === 'review', c.needsReview, `call ${c.id}`)
+      assert.equal(decisionOf(c) === 'never_rang', c.neverRang, `call ${c.id}`)
     }
+    assert.ok(all.calls.some((c) => c.neverRang), 'the list holds calls that never rang')
   })
 
   await t.test('clear the list: episodes counted as people; the review group stays unless asked', async () => {

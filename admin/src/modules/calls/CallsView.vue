@@ -876,10 +876,10 @@ const metrics = computed(() => [
 const OUTCOMES = [
   { key: 'all', tone: 'text-gray-900', count: (c) => (c.incoming || 0) + (c.outgoing || 0) },
   { key: 'answered', tone: 'text-green-700', count: (c) => c.answered },
-  { key: 'unanswered', tone: 'text-brand-red', count: (c) => (c.missed || 0) + (c.hung_up || 0) + (c.ended || 0) + (c.voicemail || 0) },
+  { key: 'unanswered', tone: 'text-brand-red', count: (c) => (c.missed || 0) + (c.hung_up || 0) + (c.voicemail || 0) },
   { key: 'missed', tone: 'text-brand-red', count: (c) => c.missed },
   { key: 'hung_up', tone: 'text-orange-800', count: (c) => c.hung_up },
-  { key: 'ended', tone: 'text-orange-800', count: (c) => c.ended },
+  { key: 'never_rang', tone: 'text-gray-700', count: (c) => c.never_rang },
   { key: 'voicemail', tone: 'text-amber-700', count: (c) => c.voicemail },
   { key: 'not_returned', tone: 'text-brand-red', count: (c) => c.not_returned },
   { key: 'handled', tone: 'text-green-700', count: (c) => c.handled },

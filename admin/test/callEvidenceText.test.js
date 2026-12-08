@@ -77,10 +77,10 @@ test('a not-confirmed call that reached only the phone system says so, and claim
 })
 
 test('live: a hang-up says when it happened relative to ringing', () => {
-  assert.equal(statusLine({ classification: 'caller_hung_up', stage: 'before_ringing', offeredTo: [] }), 'Caller hung up before anyone was rung')
+  assert.equal(statusLine({ classification: 'ended_before_ringing', stage: 'before_ringing', offeredTo: [] }), 'Caller hung up at the phone system before any phone rang')
   assert.equal(statusLine({ classification: 'caller_hung_up', stage: 'while_ringing', rang: [{ name: 'Yoletty', extension: '101', seconds: 18 }], offeredTo: [] }),
     'Caller hung up while ringing Yoletty, ext. 101 (18s)')
-  assert.equal(statusLine({ classification: 'ended_before_ringing' }), 'Ended at the phone system before anyone was rung')
+  assert.equal(statusLine({ classification: 'ended_before_ringing' }), 'Ended at the phone system before any phone rang')
 })
 
 test('live: party labels and states in plain words', async () => {

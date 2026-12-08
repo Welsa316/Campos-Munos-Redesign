@@ -16,7 +16,7 @@
 // next one picks up from the same place.
 import { getAccessToken, maintainConnection, RingCentralNotConnectedError } from './service.js'
 import { rcGet, RingCentralApiError } from './api.js'
-import { sanitizeRecord, classifyCall, CLASSIFIER_VERSION, UNANSWERED_CLASSES, systemOnlyPlaces } from './callEvidence.js'
+import { sanitizeRecord, classifyCall, CLASSIFIER_VERSION, UNANSWERED_CLASSES, NEVER_RANG_CLASS, systemOnlyPlaces } from './callEvidence.js'
 import { refreshDirectory, loadDirectory } from './extensionDirectory.js'
 import { loadEvents, purgeOldEvents } from './telephonyEvents.js'
 
@@ -456,7 +456,7 @@ export async function getSyncState(db) {
 // --- the list the portal shows ------------------------------------------------------
 
 export const OUTCOME_FILTERS = Object.freeze([
-  'all', 'answered', 'missed', 'hung_up', 'ended', 'voicemail', 'unconfirmed', 'system', 'unanswered', 'outgoing', 'not_returned', 'excluded', 'attention', 'handled',
+  'all', 'answered', 'missed', 'hung_up', 'never_rang', 'voicemail', 'unconfirmed', 'system', 'unanswered', 'outgoing', 'not_returned', 'excluded', 'attention', 'handled',
 ])
 
 // The firm's opening hours, as published on the website (site/index.html,
@@ -470,7 +470,8 @@ export const businessHoursSql = (col) =>
 // Proven not answered by anyone (callEvidence.js UNANSWERED_CLASSES): not
 // answered by the people it was offered to, the caller hung up first, or
 // voicemail. A call the evidence cannot settle ('unknown') is never counted
-// as missed.
+// as missed, and neither is one that never rang (NEVER_RANG_CLASS: it ended
+// at the phone system before any person's phone was offered it).
 export const UNANSWERED_SQL = (col) => `${col} IN (${UNANSWERED_CLASSES.map((c) => `'${c}'`).join(', ')})`
 
 // Dealt with (Calls → Handled, and "Handled today" when given a since): an
@@ -502,7 +503,8 @@ export const EXCLUDED_SQL = `(EXISTS (SELECT 1 FROM rc_call_exclusions x JOIN rc
  * voicemail) during business hours in the last `days` days, and how many of
  * them nobody has returned yet (a withheld number cannot be returned, so it
  * is not counted there). `unconfirmed`: calls the evidence could not settle,
- * counted apart and never as missed.
+ * counted apart and never as missed. Calls that never rang are in none of
+ * these.
  */
 export async function summarizeMissed(db, { now = new Date(), days = 30, from: start = null } = {}) {
   // The portal passes the same start as its "30 days" view (local midnight 29
@@ -543,7 +545,8 @@ export const callerIdName = (raw) => (raw && !isGenericCallerId(raw) ? titleCase
 // call proven not answered by anyone (UNANSWERED_CLASSES), from a number that
 // can be called back, that nobody has dealt with yet: no connected callback
 // or later answered call, not marked handled, not marked as needing no
-// callback. It says nothing about who missed it.
+// callback. It says nothing about who missed it. A call that never rang is
+// never in it: it has its own list (the never_rang filter).
 function baseSql(where, searchSql = '') {
   return `
     WITH base AS (
@@ -642,6 +645,10 @@ function baseSql(where, searchSql = '') {
  *                        call (not is_primary); withheld number; ended by the
  *                        phone system; not classified yet
  *   confirmed_answered   answered by someone at the firm
+ *   never_rang           ended at the phone system before any person's phone
+ *                        was offered it (NEVER_RANG_CLASS): kept and listed
+ *                        apart, never in Needs attention, never counted as
+ *                        missed or against anyone, whatever happened since
  *   resolved             proven unanswered or not confirmed, and since dealt
  *                        with: a connected callback, a later answered call,
  *                        marked handled (or cleared), or no callback needed
@@ -657,6 +664,7 @@ function baseSql(where, searchSql = '') {
 export function followUpDecision(r) {
   if (r.direction !== 'inbound' || r.is_internal || r.is_primary === false) return 'not_actionable'
   if (r.classification === 'answered') return 'confirmed_answered'
+  if (r.classification === NEVER_RANG_CLASS) return 'never_rang'
   if (!r.counterpart_key || !r.classification || r.classification === 'system') return 'not_actionable'
   const open = !r.handled_at && !r.excluded_kind && !r.connected_followup_at
   if (UNANSWERED_CLASSES.includes(r.classification)) return open ? 'confirmed_unanswered' : 'resolved'
@@ -669,14 +677,24 @@ export function followUpDecision(r) {
  * incoming outside call that Needs attention or the review group could list:
  * proven unanswered (UNANSWERED_CLASSES) or with no recorded outcome
  * ('unknown'), the same classes followUpDecision treats as open. 'system'
- * (a blocked number, a network error) and answered calls are not. A call not
- * classified yet falls back to RingCentral's own missed and voicemail
- * results. `call` is an rc_calls row.
+ * (a blocked number, a network error), answered calls and calls that never
+ * rang are not: there is nothing to handle. A call not classified yet falls
+ * back to RingCentral's own missed and voicemail results. `call` is an
+ * rc_calls row.
  */
 export function unansweredInbound(call) {
   if (call.direction !== 'inbound' || call.is_internal) return false
   if (!call.classification) return ['missed', 'voicemail'].includes(call.outcome)
   return UNANSWERED_CLASSES.includes(call.classification) || call.classification === 'unknown'
+}
+
+/**
+ * An incoming outside call that never rang (NEVER_RANG_CLASS). It cannot be
+ * marked handled, but it can still be marked as needing no callback: that is
+ * how a spam number's calls leave the Never rang list for good.
+ */
+export function neverRangInbound(call) {
+  return call.direction === 'inbound' && !call.is_internal && call.classification === NEVER_RANG_CLASS
 }
 
 // Callback episodes: Needs attention lists one item per person waiting for a
@@ -821,7 +839,8 @@ export async function queryCalls(db, { from, to, outcome = 'all', q = '', limit 
     answered: `${inbound} AND classification = 'answered'`,
     missed: `${inbound} AND classification = 'not_answered' AND ${kept}`,
     hung_up: `${inbound} AND classification = 'caller_hung_up' AND ${kept}`,
-    ended: `${inbound} AND classification = 'ended_before_ringing' AND ${kept}`,
+    // Never rang: its own list, out of every unanswered count.
+    never_rang: `${inbound} AND classification = '${NEVER_RANG_CLASS}' AND ${kept}`,
     voicemail: `${inbound} AND classification = 'voicemail' AND ${kept}`,
     unconfirmed: `${inbound} AND classification = 'unknown' AND ${kept}`,
     system: `${inbound} AND classification = 'system'`,
@@ -858,7 +877,7 @@ export async function queryCalls(db, { from, to, outcome = 'all', q = '', limit 
         COUNT(*) FILTER (WHERE ${inbound} AND classification = 'answered')::int AS answered,
         COUNT(*) FILTER (WHERE ${inbound} AND classification = 'not_answered' AND ${kept})::int AS missed,
         COUNT(*) FILTER (WHERE ${inbound} AND classification = 'caller_hung_up' AND ${kept})::int AS hung_up,
-        COUNT(*) FILTER (WHERE ${inbound} AND classification = 'ended_before_ringing' AND ${kept})::int AS ended,
+        COUNT(*) FILTER (WHERE ${inbound} AND classification = '${NEVER_RANG_CLASS}' AND ${kept})::int AS never_rang,
         COUNT(*) FILTER (WHERE ${inbound} AND classification = 'voicemail' AND ${kept})::int AS voicemail,
         COUNT(*) FILTER (WHERE ${inbound} AND classification = 'unknown' AND ${kept})::int AS unconfirmed,
         COUNT(*) FILTER (WHERE ${inbound} AND classification = 'system')::int AS system,
@@ -1176,6 +1195,8 @@ function present(r, names = new Map(), now = new Date()) {
     attentionGroup: r.needs_attention ? attentionGroup(r, now) : null,
     // No recorded outcome, and nothing since shows the person reached us.
     needsReview: Boolean(r.needs_review),
+    // Ended at the phone system before any phone rang: listed apart, never a missed call.
+    neverRang: r.direction === 'inbound' && r.classification === NEVER_RANG_CLASS,
     attemptAt: r.attempt_at ?? null,
     connectedFollowUp: r.connected_followup_at ? { at: r.connected_followup_at, kind: r.connected_followup_direction === 'outbound' ? 'called_back' : 'answered_later' } : null,
     handled: r.handled_at ? { at: r.handled_at, by: r.handled_by, note: r.handled_note, bulk: Boolean(r.handled_batch) } : null,
