@@ -445,6 +445,13 @@ test('views and search work across channels, and search words never ride in the 
   assert.deepEqual((await find('(504) 555-0160', 'whatsapp')).map((r) => r.channel), ['whatsapp'])
   assert.deepEqual((await find('sinpermiso')).map((r) => r.closed), [true], 'an archived message is still found')
   assert.deepEqual(await find('%'), [])
+  // A filter only one channel has narrows the list to that channel.
+  const byStatus = (await call('GET', '/api/inbox?status=new')).json.rows
+  assert.ok(byStatus.length > 0 && byStatus.every((r) => r.channel === 'web' && r.lead.status === 'new'))
+  assert.deepEqual((await call('GET', '/api/inbox?status=retained')).json.rows, [])
+  const label = (await db.query(`INSERT INTO wa_labels (name, color) VALUES ('Urgente', 'red') RETURNING id`)).rows[0].id
+  await db.query(`INSERT INTO wa_conversation_labels (conversation_id, label_id) SELECT id, $1 FROM wa_conversations WHERE wa_id = '15045550161'`, [label])
+  assert.deepEqual((await call('GET', `/api/inbox?label=${label}`)).json.rows.map((r) => [r.channel, r.name, r.labels.map((l) => l.name)]), [['whatsapp', 'Luis', ['Urgente']]])
   // In the address the words search nothing: this is the plain list.
   const viaAddress = (await call('GET', `/api/inbox?q=${encodeURIComponent('mensaje de texto')}`)).json.rows
   assert.deepEqual(viaAddress.map((r) => r.key), (await call('GET', '/api/inbox')).json.rows.map((r) => r.key))

@@ -51,7 +51,7 @@ const isOlder = (time, id, cursor) => {
   return t < c || (t === c && (cursor.tie === 'all' || (cursor.tie !== 'none' && id < cursor.tie.below)))
 }
 
-async function listLeads(db, { view, accountId, q, before, limit }) {
+async function listLeads(db, { view, accountId, q, before, limit, leadStatus = null, consultationType = null }) {
   const term = typeof q === 'string' ? q.replace(/\s+/g, ' ').trim().slice(0, MAX_SEARCH_LENGTH) : ''
   const params = []
   const param = (v) => `$${params.push(v)}`
@@ -67,6 +67,8 @@ async function listLeads(db, { view, accountId, q, before, limit }) {
     // The account is a parameter only for the view that names it.
     filters.push(rule.includes('$ME') ? rule.replace('$ME', param(accountId)) : rule)
   }
+  if (leadStatus) filters.push(`s.status = ${param(leadStatus)}`)
+  if (consultationType) filters.push(`s.consultation_type = ${param(consultationType)}`)
   if (before) filters.push(olderSql("date_trunc('milliseconds', s.created_at)", 's.id', before, param))
   const { rows } = await db.query(
     `SELECT s.id, s.first_name, s.last_name, s.email, s.phone, LEFT(s.message, 200) AS message, s.is_read, s.is_archived, s.source,
@@ -106,8 +108,8 @@ const chatRow = (channel) => (c) => ({
 })
 
 // WhatsApp's own views have no "unread": it is the open chats where the client spoke last.
-async function listWhatsAppRows(db, { view, accountId, q, before, limit, now }) {
-  const rows = await listWhatsApp(db, { view: view === 'unread' ? 'open' : view, accountId, q, now })
+async function listWhatsAppRows(db, { view, accountId, q, before, limit, now, labelId = null }) {
+  const rows = await listWhatsApp(db, { view: view === 'unread' ? 'open' : view, accountId, q, labelId, now })
   return rows
     .filter((c) => c.lastAt && (view !== 'unread' || q || c.needsReply) && (!before || isOlder(c.lastAt, c.id, before)))
     .slice(0, limit).map(chatRow('whatsapp'))
@@ -120,7 +122,10 @@ async function listWhatsAppRows(db, { view, accountId, q, before, limit, now }) 
  * last row's time and key, so rows that share a millisecond are neither
  * skipped nor repeated.
  */
-export async function listInbox(db, { channels = CHANNELS, view = 'open', accountId = null, q = '', before = null, beforeKey = null, limit = PAGE, now = new Date() } = {}) {
+export async function listInbox(db, { channels: allowed = CHANNELS, view = 'open', accountId = null, q = '', before = null, beforeKey = null, limit = PAGE, now = new Date(), labelId = null, leadStatus = null, consultationType = null } = {}) {
+  // A filter only one channel has narrows the list to that channel: a label
+  // is a WhatsApp chat's, a status or a kind of consultation a website message's.
+  const channels = allowed.filter((c) => (!labelId || c === 'whatsapp') && (!(leadStatus || consultationType) || c === 'web'))
   const v = VIEWS.includes(view) ? view : 'open'
   const max = Math.min(Math.max(Number(limit) || PAGE, 1), 100)
   // The cursor as each channel must read it: at the cursor's own instant, a
@@ -134,7 +139,7 @@ export async function listInbox(db, { channels = CHANNELS, view = 'open', accoun
     return { at: before, tie: mine > theirs ? 'all' : mine < theirs ? 'none' : { below: Number(m[2]) } }
   }
   // One more than asked from each: whether anything older exists.
-  const opts = (channel) => ({ view: v, accountId, q, before: cursorFor(channel), limit: max + 1, now })
+  const opts = (channel) => ({ view: v, accountId, q, before: cursorFor(channel), limit: max + 1, now, labelId, leadStatus, consultationType })
   const lists = await Promise.all([
     channels.includes('web') ? listLeads(db, opts('web')) : [],
     channels.includes('whatsapp') ? listWhatsAppRows(db, opts('whatsapp')) : [],
@@ -143,7 +148,7 @@ export async function listInbox(db, { channels = CHANNELS, view = 'open', accoun
   const at = (r) => new Date(r.at).getTime()
   const all = lists.flat().sort((a, b) => at(b) - at(a) || ORDER.indexOf(a.channel) - ORDER.indexOf(b.channel) || b.id - a.id)
   const rows = all.slice(0, max)
-  await addOtherChannels(db, rows, channels)
+  await addOtherChannels(db, rows, allowed)
   const last = rows[rows.length - 1]
   return { rows, next: all.length > max && last ? { before: new Date(last.at).toISOString(), key: last.key } : null }
 }

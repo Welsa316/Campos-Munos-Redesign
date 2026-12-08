@@ -34,6 +34,16 @@ export function createInboxRouter({ db = null, now = () => new Date() } = {}) {
     return before && !Number.isNaN(before.getTime()) && beforeKey ? { before, beforeKey } : {}
   }
 
+  // Filters only one channel has: a WhatsApp label, a website message's status or kind of consultation.
+  const narrow = (from) => {
+    const label = Number(from?.label)
+    return {
+      labelId: Number.isInteger(label) && label > 0 && label <= 2147483647 ? label : null,
+      leadStatus: typeof from?.status === 'string' && /^[a-z_]{2,20}$/.test(from.status) ? from.status : null,
+      consultationType: typeof from?.type === 'string' && from.type.length <= 80 && from.type ? from.type : null,
+    }
+  }
+
   // ?channel=web|whatsapp|sms (default: all the account may read)
   // &view=open|unread|mine|closed &before=<ISO time>&key=<row key>: the next, older page.
   router.get('/', wrap(async (req, res) => {
@@ -41,7 +51,7 @@ export function createInboxRouter({ db = null, now = () => new Date() } = {}) {
       channels: allowed(req),
       ...(await listInbox(pool(), {
         channels: wanted(req, req.query.channel), view: VIEWS.includes(req.query.view) ? req.query.view : 'open',
-        accountId: req.account.id, ...cursor(req.query), now: now(),
+        accountId: req.account.id, ...cursor(req.query), ...narrow(req.query), now: now(),
       })),
     })
   }))
@@ -54,7 +64,7 @@ export function createInboxRouter({ db = null, now = () => new Date() } = {}) {
       channels: allowed(req),
       ...(await listInbox(pool(), {
         channels: wanted(req, req.body?.channel), q: typeof req.body?.q === 'string' ? req.body.q : '',
-        accountId: req.account.id, ...cursor(req.body), now: now(),
+        accountId: req.account.id, ...cursor(req.body), ...narrow(req.body), now: now(),
       })),
     })
   }))
