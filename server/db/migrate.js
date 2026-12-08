@@ -18,6 +18,7 @@ import { applyRemindersSchema } from './remindersSchema.js'
 import { applyAutomationSchema } from './automationSchema.js'
 import { applyDigestSchema } from './digestSchema.js'
 import { applyColorsSchema } from './colorsSchema.js'
+import { applySmsSchema } from './smsSchema.js'
 
 async function migrate() {
   const pool = getPool()
@@ -209,6 +210,8 @@ async function migrate() {
     // Entry colours on callers, leads and reminders (db/colorsSchema.js).
     // Needs admin_users.
     await applyColorsSchema(client)
+    // Text messages in the staff inbox (db/smsSchema.js). Needs admin_users.
+    await applySmsSchema(client)
     // The weekly digest's record of what was sent (db/digestSchema.js).
     await applyDigestSchema(client)
     logger.info('Migration complete — tables created.')
