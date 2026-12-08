@@ -38,8 +38,8 @@ function failures(theme, label) {
       check(fg, t[fg], bg, t[bg], min)
     }
   }
-  // The Updates dot and New tag on the header (style.css .nav-chrome).
-  for (const bar of ['sidebar-bg', 'sidebar-hover']) check('updates dot', t['icon-sidebar-active'], bar, t[bar], 3)
+  // The Updates dot on a dock icon's chip (style.css .updates-dot).
+  for (const chip of ['surface', 'surface-subtle', 'surface-hover', 'primary-soft']) check('updates dot', t['primary-ring'], chip, t[chip], 3)
   // Home's summary cards: glass of the card colour over the page, a white
   // sheen in a light base, words at 70 % opacity, chips on the first card.
   const light = theme.scheme === 'light'

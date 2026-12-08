@@ -34,11 +34,12 @@ test('WCAG AA for every pairing the portal uses, in every theme', () => {
   assert.deepEqual(failures, [])
 })
 
-// The Updates "new" dot and tag sit on the header, whose background is the
-// sidebar colour. Read the colours style.css actually gives them there and
-// measure them in every theme (the dot once used the primary, which is
-// Classic's sidebar colour: 1.00:1, invisible).
-test('the Updates dot and New tag show on the header in every theme', () => {
+// The Updates "new" dot sits on a dock icon's chip (subtle at rest, hover
+// under the pointer, the selected tint on Updates itself) and the New tag on
+// the phone menu. Read the colours style.css actually gives them and measure
+// them in every theme (the primary alone is 2.0:1 on Midnight Dark's
+// selected chip, invisible).
+test('the Updates dot and New tag show on the dock in every theme', () => {
   const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'style.css'), 'utf8')
   const rule = (sel) => {
     const m = new RegExp(`${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`).exec(css)
@@ -49,15 +50,15 @@ test('the Updates dot and New tag show on the header in every theme', () => {
       return v[1]
     }
   }
-  const dot = rule('.nav-chrome .updates-dot')('background-color')
-  const tag = rule('.nav-chrome .updates-tag')
+  const dot = rule('.updates-dot')('background-color')
+  const tag = rule('.updates-tag')
   const tagBg = tag('background-color')
   const tagText = tag('color')
   const failures = []
   for (const t of THEMES) {
-    for (const bar of ['sidebar-bg', 'sidebar-hover']) {
-      const r = contrast(t.tokens[dot], t.tokens[bar])
-      if (r < 3) failures.push(`${t.key}: dot ${dot} on ${bar} = ${r.toFixed(2)}`)
+    for (const chip of ['surface', 'surface-subtle', 'surface-hover', 'primary-soft']) {
+      const r = contrast(t.tokens[dot], t.tokens[chip])
+      if (r < 3) failures.push(`${t.key}: dot ${dot} on ${chip} = ${r.toFixed(2)}`)
     }
     const r = contrast(t.tokens[tagText], t.tokens[tagBg])
     if (r < 4.5) failures.push(`${t.key}: New text ${tagText} on ${tagBg} = ${r.toFixed(2)}`)

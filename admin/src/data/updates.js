@@ -23,6 +23,18 @@ export const SECTIONS = {
 
 export const UPDATES = [
   {
+    id: 'navigation-in-theme-colours',
+    at: '2026-12-09T00:00:00Z',
+    section: 'everyone',
+    any: [],
+    title: 'The left panel and page tops now match your theme',
+    summary: 'The panel of links on the left and the bar at the top of each page now use your theme’s page colours, so nothing on the screen is a separate colour.',
+    points: [
+      'The icons still grow as the pointer passes over them, but less than before, and the panel widens with them so they stay inside it.',
+      'In Themes → Custom, there is no longer a colour for the header bar, because there is no coloured bar.',
+    ],
+  },
+  {
     id: 'navigation-dock-left',
     at: '2026-12-08T22:29:00Z',
     section: 'everyone',

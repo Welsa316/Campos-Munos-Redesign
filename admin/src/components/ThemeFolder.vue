@@ -7,7 +7,7 @@
       :aria-expanded="open" aria-controls="theme-folder-panel" aria-haspopup="dialog" @click="toggle">
       <span ref="tileFaceRef" class="glass w-[52px] h-[52px] rounded-[16px] grid grid-cols-2 gap-[3px] p-[7px] transition-colors duration-200">
         <!-- Four tiny swatches of the palettes on offer, with the palette mark. -->
-        <span v-for="t in THEMES.slice(0, 3)" :key="t.key" class="rounded-[5px]" :style="{ background: t.tokens['sidebar-bg'] }"></span>
+        <span v-for="t in THEMES.slice(0, 3)" :key="t.key" class="rounded-[5px]" :style="{ background: t.tokens.primary }"></span>
         <span class="rounded-[5px] bg-white/80 flex items-center justify-center text-brand-navy"><FaIcon name="palette" class="text-[11px]" /></span>
       </span>
       <span class="text-[11px] font-ui font-semibold text-gray-600 group-hover:text-gray-900">{{ tr('folder.title') }}</span>
@@ -37,10 +37,12 @@
           <!-- Miniature dashboard: rail, greeting, the two summary cards, the section cards. -->
           <span v-if="t.tokens" class="block h-[84px] rounded-[12px] overflow-hidden flex"
             :style="{ background: t.tokens['app-bg'], boxShadow: `inset 0 0 0 1px ${t.tokens.border}` }" aria-hidden="true">
-            <span class="w-[20%] h-full flex flex-col items-center gap-[5px] pt-2.5" :style="{ background: t.tokens['sidebar-bg'] }">
-              <!-- The header's own text colour (literal: bg-white would become the current theme's surface). -->
-              <span class="w-2.5 h-2.5 rounded-full" :style="{ background: t.tokens['text-on-sidebar'], opacity: 0.8 }"></span>
-              <span v-for="n in 3" :key="n" class="w-3.5 h-[3px] rounded-full" :style="{ background: t.tokens['text-on-sidebar'], opacity: 0.35 }"></span>
+            <!-- The dock: the theme's own surface on its page, with a selected icon
+                 (literal colours: bg-white would become the current theme's surface). -->
+            <span class="w-[16%] my-1.5 ml-1.5 rounded-[7px] flex flex-col items-center gap-[4px] pt-1.5"
+              :style="{ background: t.tokens.surface, boxShadow: `inset 0 0 0 1px ${t.tokens.border}` }">
+              <span class="w-2.5 h-2.5 rounded-[3px]" :style="{ background: t.tokens['primary-soft'], boxShadow: `inset 0 0 0 1px ${t.tokens['primary-ring'] || t.tokens.primary}` }"></span>
+              <span v-for="n in 3" :key="n" class="w-2.5 h-2.5 rounded-[3px]" :style="{ background: t.tokens['surface-subtle'] || t.tokens['app-bg'] }"></span>
             </span>
             <span class="flex-1 p-2 flex flex-col gap-[5px] min-w-0">
               <span class="h-[5px] w-[55%] rounded-full" :style="{ background: t.tokens['text-primary'], opacity: 0.75 }"></span>

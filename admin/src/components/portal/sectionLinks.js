@@ -73,9 +73,10 @@ export const linkName = (s, updatesNew, lang = 'en') => {
 
 // The dock's geometry. Icons rest at `base` and swell to `peak` under the
 // pointer, falling off over RANGE pixels either side (the macOS dock's
-// feel: twice the size at the pointer). An administrator's dock holds
-// fourteen icons, which at full size would not fit a laptop's height, so the
-// dock shrinks the icons, then the swell, until the dock at its tallest fits.
+// feel, kept gentle: half as big again at the pointer). An administrator's
+// dock holds thirteen icons, which at full size would not fit a laptop's
+// height, so the dock shrinks the icons, then the swell, until the dock at
+// its tallest fits.
 export const DOCK = Object.freeze({ RANGE: 150, PAD: 10, MAX: 40, MIN: 26, WIDTH: 60 })
 
 const gapFor = (base) => Math.round(base / 5)
@@ -94,7 +95,7 @@ export const maxGrowth = ({ items, base, peak, gap = gapFor(base) }) => {
 /**
  * The icon sizes for a dock of `items` icons and `dividers` dividers in
  * `available` pixels of height: { base, peak, gap }. Prefers full-size
- * icons that double; then smaller icons; then a smaller swell; at the very
+ * icons that swell by half; then smaller icons; then a smaller swell; at the very
  * least the smallest icons, still, which the dock then scrolls. With
  * `still` (the person asked for reduced motion) icons never swell, so they
  * keep the largest size that fits at rest.
@@ -112,7 +113,7 @@ export const fitDock = ({ items, dividers = 0, available, still = false }) => {
   }
   // Each smaller swell carries on from the icon size the last one stopped
   // at, so with less room the icons at rest never grow back.
-  const STAGES = [{ ratio: 2, from: DOCK.MAX, to: DOCK.MIN + 6 }, { ratio: 1.6, from: DOCK.MIN + 6, to: DOCK.MIN }, { ratio: 1.3, from: DOCK.MIN, to: DOCK.MIN }]
+  const STAGES = [{ ratio: 1.5, from: DOCK.MAX, to: DOCK.MIN + 6 }, { ratio: 1.35, from: DOCK.MIN + 6, to: DOCK.MIN }, { ratio: 1.2, from: DOCK.MIN, to: DOCK.MIN }]
   for (const { ratio, from, to } of STAGES) {
     for (let base = from; base >= to; base -= 2) {
       const fit = fits(base, ratio)

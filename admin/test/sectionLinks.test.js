@@ -84,17 +84,18 @@ test("the dock at its tallest, wherever the pointer is, fits the room it chose i
   }
 })
 
-test("full-size icons that double where there is room; smaller ones on a laptop; never larger with less room", () => {
+test("full-size icons that grow by half where there is room; smaller ones on a laptop; never larger with less room", () => {
   // An administrator: ten sections and three account actions, two dividers.
-  assert.deepEqual(fitDock({ items: 13, dividers: 2, available: 808 }), { base: 40, peak: 80, gap: 8 })
+  assert.deepEqual(fitDock({ items: 13, dividers: 2, available: 808 }), { base: 40, peak: 60, gap: 8 })
   const laptop = fitDock({ items: 13, dividers: 2, available: 676 })
   assert.ok(laptop.base < 40 && laptop.peak > laptop.base, JSON.stringify(laptop))
   // A receptionist's five sections fit at full size on the same laptop.
-  assert.deepEqual(fitDock({ items: 8, dividers: 1, available: 676 }), { base: 40, peak: 80, gap: 8 })
+  assert.deepEqual(fitDock({ items: 8, dividers: 1, available: 676 }), { base: 40, peak: 60, gap: 8 })
   let previous = Infinity
   for (let available = 1000; available >= 300; available -= 10) {
-    const { base } = fitDock({ items: 13, dividers: 2, available })
+    const { base, peak } = fitDock({ items: 13, dividers: 2, available })
     assert.ok(base <= previous, `${available}px`)
+    assert.ok(peak <= base * 1.5, `${available}px: ${base} grows to ${peak}, more than half as big again`)
     previous = base
   }
 })
