@@ -51,6 +51,9 @@ need to sign out.
 | `whatsapp.manage` | Assign conversations, add internal notes, close/reopen, label chats, save a name for a number | ✓ | ✓ | ✓ | ✓ | ✓ |  |
 | `whatsapp.delete` | Delete messages and whole chats from the portal; hide a number so it stops appearing (and show it again) | ✓ | ✓ | ✓ | ✓ | ✓ |  |
 | `whatsapp.contacts` | Client WhatsApp numbers and consent (opt in/out) | ✓ | ✓ |  | ✓ |  |  |
+| `sms.view` | Read text (SMS) conversations on the firm's RingCentral number, with notes and assignments | ✓ | ✓ | ✓ | ✓ | ✓ |  |
+| `sms.send` | Send texts from the portal (rules below) | ✓ | ✓ | ✓ | ✓ |  |  |
+| `sms.manage` | Assign text conversations, add internal notes, close/reopen, save a name for a number | ✓ | ✓ | ✓ | ✓ | ✓ |  |
 | `billing.status` | Read-only invoice list: status, balance, next due date | ✓ | ✓ |  | ✓ |  | ✓ |
 | `billing.view` | All billing records: overview, invoice history, imports, sync runs, reminders | ✓ |  |  | ✓ |  | ✓ |
 | `billing.import` | Upload, map, approve or cancel eImmigration imports | ✓ |  |  | ✓ |  |  |
@@ -383,9 +386,75 @@ railway run psql "$DATABASE_URL" -c "select created_at, actor_id, action, entity
 Script changes have no `actor_id` (no portal session made them); `details`
 records the operating-system user that ran it.
 
+## The one inbox
+
+**Portal → Inbox.** Website messages, WhatsApp chats and text conversations
+are one list, newest activity first (`server/inbox/list.js`,
+`admin/src/modules/inbox/InboxList.vue`). WhatsApp is no longer a section of
+its own; its old address (`/whatsapp/<id>`) opens the chat in the inbox.
+
+- **A row is one conversation on one channel**, marked with the channel's
+  icon and colour (blue: website, green: WhatsApp, purple: text) and named
+  for screen readers. The same person on two channels is two rows; each
+  shows a small mark for the other channels that phone number also has a
+  conversation on. Nothing is merged by phone number, because several
+  clients can share one.
+- **The tiles at the top** filter to one channel and count who is waiting on
+  it: a website message nobody has opened, or a chat where the person wrote
+  last. **Open / Waiting / Mine / Closed** apply to every channel (Closed
+  holds archived website messages and closed chats).
+- **Search** looks at every channel, open or closed. The words travel in
+  the request body, so they never reach request logs.
+- **An account sees the channels it may read** (`crm.view`, `whatsapp.view`,
+  `sms.view`); with any one of them it has the Inbox. **Contacts**, the
+  status filter and the CSV export are for website messages only.
+- Opening a row shows that channel's own conversation, with that channel's
+  rules: the sections below.
+- Addresses: `/inbox?lead=<id>`, `/inbox?wa=<id>`, `/inbox?sms=<id>`.
+
+### Text messages (SMS)
+
+Texts on the firm's RingCentral number are read into the portal from
+RingCentral's message store (`server/sms/inbox.js`), both directions, so a
+text sent from RingCentral's own app or by an automation is in the thread
+too, marked as such. The first read brings in the last 90 days. A picture or
+file sent with a text is noted but stays in RingCentral.
+
+Until this existed the portal kept no text of any SMS; it does now, in
+`sms_messages`, because staff work the conversation here.
+
+Two switches on the API service, both off until set to exactly `true`:
+
+- `SMS_INBOX_ENABLED`: read texts into the portal (every half minute).
+  While it is off, Text is not offered as a channel at all.
+- `SMS_INBOX_SENDING_ENABLED`: let staff send texts from the portal. While
+  it is off, conversations can be read, assigned and noted, and the reply
+  box says to answer in RingCentral.
+
+A text is sent only when **all** of these hold, checked on the server:
+
+1. `SMS_INBOX_SENDING_ENABLED=true`.
+2. Texts are being read: the last successful read was within 30 minutes. A
+   STOP the portal cannot see is one it cannot honour.
+3. The person may be texted: they have texted the firm, or they are a
+   website lead who ticked "you may text me" on the form. (**Text** on a
+   lead opens the conversation; it is refused for a lead who did neither.)
+4. They have not asked to stop: they are not on the do-not-text list the
+   automations use, and their last STOP or START in the thread was not a
+   STOP. A STOP is put on that list as it is read; START lifts it.
+5. RingCentral can send from the firm's number right now.
+
+A double-click or a retried request sends once. A send whose outcome is
+unknown is shown as such, never retried automatically, and settled by the
+next read from RingCentral if the text did go out. A number kept out of the
+portal (below) is kept out of texts as well.
+
+Not there yet for texts: pictures and files, labels, forwarding, and
+deleting a conversation.
+
 ## The shared WhatsApp inbox
 
-**Portal → WhatsApp.** One conversation per client number, the same history
+**Portal → Inbox, WhatsApp.** One conversation per client number, the same history
 for everyone who can read WhatsApp: the client's messages (from the webhook,
 see `docs/whatsapp-webhook.md`), staff replies with who sent each one,
 payment reminders with who approved them, and delivery status. Conversations

@@ -350,3 +350,33 @@ Built on `feat/whatsapp-inbox-media`. Left out, by name:
   when a file card did it (fixed there). Harmless at today's list lengths;
   give the list `position: relative` when next touched.
 
+## One inbox and staff texting (2026-12-08)
+
+Built on `feat/unified-inbox`. Left out or left behind, by name:
+
+- **Texts: pictures and files (MMS).** A text that came with one says so
+  and stays in RingCentral. Needs RingCentral's attachment download and
+  the same storage as WhatsApp files.
+- **Texts: labels, forwarding, deleting a conversation.** WhatsApp has
+  them. Deleting needs its own answer: the hidden-numbers list is shared
+  with WhatsApp, so "delete and hide" on a text would also hide that
+  number's WhatsApp chat.
+- **Texts arrive within half a minute, not at once.** They are polled.
+  RingCentral can push them (a message-store subscription beside the
+  call-event one).
+- **`WhatsAppView.vue` still carries its own list pane**, unused now that
+  it is only drawn embedded in the inbox. Real refactor: lift the thread
+  into its own component and delete the list half (about 150 lines).
+- **Two list shortcuts on website messages are gone**: changing status and
+  opening notes straight from the row. Both are one click further, inside
+  the lead. Bring them back as row actions if staff miss them.
+- **One row per person.** Declined for now (Walid, 2026-12-08): several
+  clients can share a phone number. Each row names the other channels the
+  number has a conversation on instead.
+- **The inbox's WhatsApp page is capped at 200 chats** by
+  `whatsapp/inbox.js` (the same cap the old WhatsApp page had), and the
+  list scans all history on every poll (#4 above).
+- **A new WhatsApp message or text sends no notification.** Only new
+  website messages do. The tab title now counts everyone waiting, on
+  every channel.
+
