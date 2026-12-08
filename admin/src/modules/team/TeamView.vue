@@ -1,6 +1,6 @@
 <template>
   <div class="h-dvh flex flex-col bg-brand-surface overflow-hidden">
-    <PortalHeader :title="t('page.title')" current="team" />
+    <PortalHeader :title="t('page.title')" />
 
     <div class="flex-1 overflow-y-auto">
       <div class="max-w-[1180px] mx-auto px-4 sm:px-6 py-6 space-y-5">

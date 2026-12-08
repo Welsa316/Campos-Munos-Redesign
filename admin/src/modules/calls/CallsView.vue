@@ -1,6 +1,6 @@
 <template>
   <div class="h-dvh flex flex-col bg-brand-surface overflow-hidden">
-    <PortalHeader :title="t('page.title')" current="calls" label-at="xl" actions-label-at="lg" show-email :notifications="false" />
+    <PortalHeader :title="t('page.title')" show-email />
     <CallDialog :visible="dialog.open" :number="dialog.number" :name="dialog.name" @close="dialog.open = false" />
     <ExcludeCallDialog :call="excluding" @close="excluding = null" @saved="afterExclude" />
     <ClearCallsDialog :open="clearing" @close="clearing = false" @cleared="afterClear" />

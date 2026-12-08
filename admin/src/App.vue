@@ -14,6 +14,9 @@
       <button type="button" @click="reload" class="font-semibold underline">{{ t('app.reload') }}</button>
     </template>
   </div>
+  <!-- The portal's navigation: the dock on the left, or the Menu on a
+       phone. Once for every section, so it stays put while pages change. -->
+  <PortalDock />
   <main id="main" tabindex="-1" class="relative">
     <!-- The sections staff move between stay alive, so going back to one
          shows it at once while it refreshes in the background. Signing out
@@ -40,6 +43,7 @@ import { loginHref } from './composables/useApi.js'
 import { useAuth } from './composables/useAuth.js'
 import SwipeToast from './components/SwipeToast.vue'
 import LanguageSwitch from './components/LanguageSwitch.vue'
+import PortalDock from './components/portal/PortalDock.vue'
 import { useT } from './i18n/translator.js'
 import { PORTAL } from './i18n/portal.js'
 import { routeTitle } from './router/title.js'

@@ -1,7 +1,7 @@
 <template>
   <!-- --wa-s: the person's chat text size (TextSizePicker), as a factor of standard. -->
   <div class="h-dvh flex flex-col bg-brand-surface overflow-hidden" :style="{ '--wa-s': textScale(profile.textSize) }">
-    <PortalHeader title="WhatsApp" current="whatsapp" label-at="xl" actions-label-at="lg" show-email :notifications="false" />
+    <PortalHeader title="WhatsApp" show-email />
 
     <!-- What sending means right now, before anyone types. Only for accounts
          that may reply: to one that cannot, "replies wait" would promise a

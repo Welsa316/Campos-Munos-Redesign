@@ -9,8 +9,14 @@ import { createRouter, createMemoryHistory } from 'vue-router'
 register('./vueHooks.js', import.meta.url)
 
 const Blank = { render: () => null }
+// Each with the module and sign-in its real route has (src/router/routes.js),
+// which the navigation reads to know where it is.
+const MODULE = { Home: 'home', Inbox: 'messages', Updates: 'updates', WhatsApp: 'whatsapp', Calls: 'calls', BillingOverview: 'billing', Integrations: 'integrations', Team: 'team', Activity: 'activity', TestChannel: 'test-channel', NoAccess: null }
 const ROUTES = ['Home', 'Login', 'Inbox', 'Updates', 'WhatsApp', 'Calls', 'BillingOverview', 'Integrations', 'Team', 'Activity', 'TestChannel', 'OperationsDemo', 'NoAccess', 'NotFound']
-  .map((name) => ({ path: `/${name.toLowerCase()}`, name, component: Blank }))
+  .map((name) => ({
+    path: `/${name.toLowerCase()}`, name, component: Blank,
+    meta: Object.hasOwn(MODULE, name) ? { requiresAuth: true, ...(MODULE[name] ? { module: MODULE[name] } : {}) } : {},
+  }))
 
 /** HTML of the component at src/<path>, with props, on the named route. */
 export async function renderVue(path, { props = {}, route = 'Home' } = {}) {

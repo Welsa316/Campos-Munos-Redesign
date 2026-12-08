@@ -6,7 +6,7 @@
        can only pause one that is on. -->
   <div class="h-dvh flex flex-col bg-brand-surface overflow-hidden">
     <!-- Icons only below 2xl: an administrator has ten sections, and their labels push Sign out off a laptop screen. -->
-    <PortalHeader :title="t('page.title')" current="automation" label-at="2xl" actions-label-at="2xl" :notifications="false" />
+    <PortalHeader :title="t('page.title')" />
 
     <div class="flex-1 overflow-y-auto">
       <div class="max-w-[1080px] mx-auto px-4 sm:px-6 py-6 space-y-5 font-ui">

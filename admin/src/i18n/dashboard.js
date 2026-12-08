@@ -65,7 +65,7 @@ export const DASHBOARD = {
     'card.activity.description': 'Every change made in the portal, by whom and when.',
     'card.test.title': 'Test channel',
     'card.test.description': 'Send test forms through the website without touching the inbox.',
-    'cards.empty': 'Use the links at the top to open the sections your account can use.',
+    'cards.empty': 'Open the sections your account can use from the navigation: the dock on the left, or Menu on a phone.',
     'footer.portal': 'Staff portal',
 
     // utils/text.js daysAgo
@@ -175,7 +175,7 @@ export const DASHBOARD = {
     'card.activity.description': 'Cada cambio hecho en el portal, quién lo hizo y cuándo.',
     'card.test.title': 'Canal de prueba',
     'card.test.description': 'Envíe formularios de prueba por el sitio web sin tocar la bandeja de entrada.',
-    'cards.empty': 'Use los enlaces de arriba para abrir las secciones que su cuenta puede usar.',
+    'cards.empty': 'Abra las secciones que su cuenta puede usar desde la navegación: el panel de la izquierda, o Menú en un teléfono.',
     'footer.portal': 'Portal del personal',
 
     'days.today': 'hoy',
