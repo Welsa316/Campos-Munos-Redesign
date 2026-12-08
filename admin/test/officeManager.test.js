@@ -1,4 +1,4 @@
-// The Office Manager role in the portal: the header links, the screens the
+// The Office Manager role in the portal: the navigation, the screens the
 // router lets the account open, and the Updates it is shown, all driven by
 // the capabilities the server gives the role (server/auth/capabilities.js).
 // The API refuses the rest on its own (server/officeManager.test.js).
@@ -27,8 +27,8 @@ function openable(canAny) {
   return out.sort()
 }
 
-test('an Office Manager gets Messages, WhatsApp and Calls in the header, and nothing else', () => {
-  assert.deepEqual(visibleSections('home', office).map((s) => s.key), ['updates', 'messages', 'whatsapp', 'calls'])
+test('an Office Manager gets Messages, WhatsApp and Calls in the navigation, and nothing else', () => {
+  assert.deepEqual(visibleSections(office).map((s) => s.key), ['home', 'updates', 'messages', 'whatsapp', 'calls'])
 })
 
 test('an Office Manager can open the lead, WhatsApp and call screens, and no billing or administrator screen', () => {
@@ -39,7 +39,7 @@ test('an Office Manager can open the lead, WhatsApp and call screens, and no bil
 })
 
 test('the receptionist portal is unchanged by the new role', () => {
-  assert.deepEqual(visibleSections('home', reception).map((s) => s.key), ['updates', 'messages', 'whatsapp', 'calls'])
+  assert.deepEqual(visibleSections(reception).map((s) => s.key), ['home', 'updates', 'messages', 'whatsapp', 'calls'])
   assert.deepEqual(openable(reception), openable(office), 'the same screens; what differs is inside them')
 })
 

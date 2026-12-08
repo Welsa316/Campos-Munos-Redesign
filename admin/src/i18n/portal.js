@@ -40,12 +40,14 @@ export const PORTAL = {
     'header.desktop_notifications': 'Desktop notifications',
     'header.sign_out': 'Sign Out',
 
-    // components/portal/SectionLinks.vue + sectionLinks.js
+    // components/portal/PortalDock.vue + sectionLinks.js
     'nav.label': 'Portal sections',
     'nav.admin_sections': 'Administrator sections',
     'nav.admin': 'Administrator',
     'nav.new': 'New',
     'nav.link_new': '{label}, new',
+    'nav.menu': 'Menu',
+    'nav.account': 'Your account',
     'section.home': 'Home',
     'section.updates': 'Updates',
     'section.messages': 'Messages',
@@ -198,6 +200,8 @@ export const PORTAL = {
     'nav.admin': 'Administrador',
     'nav.new': 'Nuevo',
     'nav.link_new': '{label}, nuevo',
+    'nav.menu': 'Menú',
+    'nav.account': 'Tu cuenta',
     'section.home': 'Inicio',
     'section.updates': 'Novedades',
     'section.messages': 'Mensajes',

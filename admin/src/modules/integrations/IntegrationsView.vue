@@ -1,6 +1,6 @@
 <template>
   <div class="h-dvh flex flex-col bg-brand-surface overflow-hidden">
-    <PortalHeader :title="t('page.title')" current="integrations" label-at="xl" actions-label-at="lg" show-email :notifications="false" />
+    <PortalHeader :title="t('page.title')" show-email />
 
     <div class="flex-1 overflow-y-auto">
       <div class="max-w-[880px] mx-auto px-4 sm:px-6 py-6 space-y-5">

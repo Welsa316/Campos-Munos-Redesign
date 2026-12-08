@@ -205,7 +205,7 @@ textarea {
      2. where one class means a different thing for text than for fills
         (white text on a coloured button vs a white panel; a link vs a
         primary button), a narrow rule gives the text its own token;
-     3. .nav-chrome (each section's top bar, the portal's navigation) takes
+     3. .nav-chrome (the dock on the left, the portal's navigation) takes
         the theme's navigation colours.
    Layout, sizes, radii and typography are untouched: only colours change.
    =========================================================================== */
@@ -300,8 +300,8 @@ textarea {
 .text-glass-navy-ink { color: var(--summary-b-text); }
 .bg-glass-navy-chip { background-color: var(--summary-b-chip); }
 
-/* 3. Navigation chrome: each section's top bar is the portal's navigation
-   and takes the theme's navigation colours (the counterpart of a sidebar). */
+/* 3. Navigation chrome: the dock (components/portal/PortalDock.vue) is the
+   portal's navigation and takes the theme's navigation colours. */
 .nav-chrome {
   --color-white: var(--sidebar-bg);
   --color-brand-surface: var(--sidebar-hover);
@@ -319,7 +319,7 @@ textarea {
 .nav-chrome .hover\:text-brand-red:hover { color: var(--sidebar-danger); }
 .nav-chrome .border-brand-navy { border-color: var(--icon-sidebar-active); }
 .nav-chrome [aria-current="page"] { color: var(--text-on-sidebar); }
-/* The Updates "new" dot and tag (SectionLinks). On the page they take the
+/* The Updates "new" dot and tag (PortalDock). On the page they take the
    primary colour; on the navigation, whose background is the sidebar
    colour, the primary would vanish (Classic's primary is its sidebar), so
    they take the active-icon colour with a gap ring of the bar itself.
@@ -408,4 +408,16 @@ textarea {
 .lang-dock {
   height: var(--lang-dock);
   padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* ===========================================================================
+   The dock (components/portal/PortalDock.vue).
+   While it shows, <html> has .has-dock. Where it is drawn (a hovering
+   pointer, 768px and up: the same query as in the component), every page
+   starts to its right: 12px, the 60px dock, 12px. The strip beside the page
+   takes the page's own background, so the dock floats on it.
+   =========================================================================== */
+@media (min-width: 768px) and (hover: hover) and (pointer: fine) {
+  .has-dock body { background-color: var(--app-bg); }
+  .has-dock #main { margin-left: 84px; }
 }

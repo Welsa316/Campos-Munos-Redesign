@@ -1,6 +1,6 @@
 <template>
   <div class="h-dvh flex flex-col bg-brand-surface overflow-hidden">
-    <PortalHeader :title="t('header.title')" current="home" label-at="xl" actions-label-at="lg" />
+    <PortalHeader :title="t('header.title')" />
 
     <div class="flex-1 overflow-y-auto overflow-x-hidden">
       <!-- lang: Home's words follow the language switch at the bottom left

@@ -1,7 +1,7 @@
 <template>
   <div class="h-dvh flex flex-col bg-brand-surface overflow-hidden">
     <!-- The shared header, with the billing tabs as its second row. -->
-    <PortalHeader :title="t('title')" current="billing" label-at="xl" actions-label-at="lg" show-email :notifications="false">
+    <PortalHeader :title="t('title')" show-email>
       <nav class="px-2 sm:px-4 flex gap-1 overflow-x-auto" :aria-label="t('tabs.label')">
         <router-link v-for="tab in tabs" :key="tab.name" :to="{ name: tab.name }"
           :aria-current="isActive(tab) ? 'page' : undefined"
