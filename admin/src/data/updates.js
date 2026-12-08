@@ -24,7 +24,7 @@ export const SECTIONS = {
 export const UPDATES = [
   {
     id: 'navigation-dock-left',
-    at: '2026-12-08T22:25:00Z',
+    at: '2026-12-08T22:29:00Z',
     section: 'everyone',
     any: [],
     title: 'The portal’s links have moved to the left',
