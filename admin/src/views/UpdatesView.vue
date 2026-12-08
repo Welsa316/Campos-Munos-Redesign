@@ -1,6 +1,6 @@
 <template>
   <div class="h-dvh flex flex-col bg-brand-surface overflow-hidden">
-    <PortalHeader :title="t('updates.title')" current="updates" />
+    <PortalHeader :title="t('updates.title')" />
 
     <div class="flex-1 overflow-y-auto">
       <div class="max-w-[760px] mx-auto px-4 sm:px-6 py-6 sm:py-8 font-ui">

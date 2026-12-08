@@ -1,5 +1,5 @@
 // What changed in the portal, for the people it changes things for
-// (Updates, in every section's header).
+// (Updates, in the portal's navigation).
 //
 // Add an entry when a change staff will notice goes live, newest first:
 //   id       unique, never reused
@@ -24,7 +24,7 @@ export const SECTIONS = {
 export const UPDATES = [
   {
     id: 'one-inbox',
-    at: '2026-12-08T22:54:00Z',
+    at: '2026-12-08T22:57:00Z',
     section: 'messages',
     any: ['crm.view', 'whatsapp.view', 'sms.view'],
     title: 'One Inbox for website messages, WhatsApp and texts',
@@ -38,6 +38,21 @@ export const UPDATES = [
       'Opening a row works as before: a website message with its status, notes and email reply, or a WhatsApp chat with photos, labels and forwarding.',
       'Text messages will appear here as their own channel once the administrator switches them on. A lead who agreed on the form to be texted will then have a Text button.',
       'To change a lead’s status or open its notes, open the lead: those two shortcuts are no longer on the list row.',
+    ],
+  },
+  {
+    id: 'navigation-dock-left',
+    at: '2026-12-08T22:29:00Z',
+    section: 'everyone',
+    any: [],
+    title: 'The portal’s links have moved to the left',
+    summary: 'The row of links along the top of every page is now a panel on the left of the screen, the same on every page. The top of each page shows its name.',
+    points: [
+      'Each part of the portal you can open is a round icon in the panel. The one you are on has a short line beside it.',
+      'Point at an icon to see its name. The icons grow as the pointer passes over them.',
+      'Change password, Desktop notifications and Sign Out are at the bottom of the panel. Pointing at Sign Out shows which account is signed in.',
+      'On a phone or a tablet, press Menu at the bottom right, beside the language switch, for the same list with names.',
+      'If reduced motion is turned on in your computer’s settings, the icons stay the same size.',
     ],
   },
   {

@@ -2,14 +2,16 @@
   <div class="h-dvh flex flex-col bg-brand-surface overflow-hidden">
     <!-- Top bar: the busiest header in the portal, so it sheds by width.
          Phones (below 768px): the Inbox/Contacts switch moves to its own row
-         under the bar, and Alerts, Export and Password share one More menu,
-         leaving the section links and Sign Out. From 768px the switch is
-         back in the bar; from 1024px the three actions are buttons again;
-         the title shows from 1280px, button labels from 1536px. Icons keep
-         their aria-labels and tooltips throughout. -->
-    <header class="nav-chrome h-16 flex-shrink-0 bg-white border-b border-gray-200 flex items-center px-4 sm:px-6 gap-3 z-10">
+         under the bar, and Alerts and Export share one More menu. From
+         768px the switch is back in the bar; from 1024px the two actions are
+         buttons again; the title shows from 1280px, button labels from
+         1536px. Icons keep their aria-labels and tooltips throughout. The
+         portal's navigation, Password and Sign Out are the dock
+         (components/portal/PortalDock.vue), so this bar takes the page's
+         colours. -->
+    <header class="h-16 flex-shrink-0 bg-white border-b border-gray-200 flex items-center px-4 sm:px-6 gap-3 z-10">
       <div class="flex items-center gap-3 sm:gap-4 min-w-0">
-        <img :src="LOGO_SRC" alt="Campos Muños Law" class="hidden sm:block h-9 flex-shrink-0" />
+        <img :src="LOGO_SRC" alt="Campos Muños Law" class="logo-on-page hidden sm:block h-9 flex-shrink-0" />
         <div class="w-px h-8 bg-gray-200 hidden sm:block" aria-hidden="true"></div>
         <!-- Always in the document (announced, and focused after a move here);
              shown from 1280px. -->
@@ -36,8 +38,6 @@
         </span>
       </div>
       <div class="ml-auto flex items-center gap-1 lg:gap-2 2xl:gap-3">
-        <SectionLinks current="messages" label-at="never" />
-
         <!-- From 1024px: the account actions as buttons. -->
         <button
           v-if="notifyPermission === 'default'"
@@ -73,20 +73,9 @@
           <span class="hidden 2xl:inline">{{ exporting ? t('export.exporting') : (exportFailed ? t('export.failed') : t('export.label')) }}</span>
         </button>
         <span class="text-xs text-gray-500 font-ui hidden min-[1720px]:inline">{{ adminEmail }}</span>
-        <button
-          type="button"
-          @click="showChangePassword = true"
-          :class="ACTION"
-          class="hidden lg:flex"
-          :title="t('password.change')"
-          :aria-label="t('password.change')"
-        >
-          <i class="fa-solid fa-key text-xs" aria-hidden="true"></i>
-          <span class="hidden 2xl:inline">{{ t('password.label') }}</span>
-        </button>
 
-        <!-- Below 1024px: the same three in one menu. -->
-        <details ref="moreMenu" class="relative lg:hidden">
+        <!-- Below 1024px: the same two in one menu (when there is either). -->
+        <details v-if="notifyPermission === 'default' || notifyPermission === 'denied' || can('crm.export')" ref="moreMenu" class="relative lg:hidden">
           <summary :class="ACTION" class="list-none [&::-webkit-details-marker]:hidden" :aria-label="t('more.aria')" :title="t('more.title')">
             <FaIcon :name="exporting ? 'spinner' : 'ellipsis'" :spin="exporting" class="text-xs" />
           </summary>
@@ -105,30 +94,14 @@
                 <FaIcon :name="exportFailed ? 'triangle-exclamation' : 'download'" :class="exportFailed ? 'text-brand-red' : ''" class="text-xs w-4" />{{ exporting ? t('export.exporting') : exportFailed ? t('more.export_failed') : t('more.export') }}
               </button>
             </li>
-            <li>
-              <button type="button" @click="closeMore(); showChangePassword = true" :class="MENU_ITEM">
-                <FaIcon name="key" class="text-xs w-4" />{{ t('password.change') }}
-              </button>
-            </li>
           </ul>
         </details>
-
-        <button
-          type="button"
-          @click="handleLogout"
-          :aria-label="t('signout.aria')"
-          :title="t('signout.aria')"
-          class="flex items-center gap-2 px-3 py-2 rounded-lg text-gray-500 hover:text-brand-red hover:bg-red-50 text-sm font-ui font-medium transition-colors"
-        >
-          <i class="fa-solid fa-arrow-right-from-bracket text-xs" aria-hidden="true"></i>
-          <span class="hidden 2xl:inline">{{ t('signout.label') }}</span>
-        </button>
       </div>
     </header>
 
     <!-- Phones: the Inbox/Contacts switch on its own row, full width, with
-         the unread count inside Inbox. Part of the navigation chrome. -->
-    <div v-if="can('crm.view')" class="nav-chrome md:hidden flex-shrink-0 bg-white border-b border-gray-200 px-4 py-2">
+         the unread count inside Inbox. -->
+    <div v-if="can('crm.view')" class="md:hidden flex-shrink-0 bg-white border-b border-gray-200 px-4 py-2">
       <div class="flex bg-brand-surface rounded-lg p-0.5" role="group" :aria-label="t('inbox.show')">
         <button
           type="button"
@@ -149,8 +122,6 @@
         >{{ t('inbox.tab.contacts') }}</button>
       </div>
     </div>
-
-    <ChangePasswordModal :visible="showChangePassword" @close="showChangePassword = false" />
 
     <!-- A write that failed (status, mark as read, opening a lead): said where she is. -->
     <p v-if="inboxNotice" role="alert" class="flex items-center gap-3 px-4 sm:px-6 py-2 bg-amber-50 text-amber-900 text-[13px] font-ui border-b border-amber-100">
@@ -269,11 +240,8 @@ import { targetFromQuery, totalWaiting } from '../modules/inbox/channels.js'
 import { formatPhone } from '../utils/phone.js'
 import { toast } from '../composables/useToast.js'
 import SubmissionDetail from '../components/messages/SubmissionDetail.vue'
-import ChangePasswordModal from '../components/messages/ChangePasswordModal.vue'
 import ContactsTable from '../components/messages/ContactsTable.vue'
-import SectionLinks from '../components/portal/SectionLinks.vue'
 import FaIcon from '../components/FaIcon.vue'
-import { signOutAndLeave } from '../utils/signOut.js'
 import { useVisiblePoll } from '../composables/useVisiblePoll.js'
 import { useT } from '../i18n/translator.js'
 import { MESSAGES } from '../i18n/messages.js'
@@ -283,7 +251,7 @@ const { t } = useT(MESSAGES)
 
 const router = useRouter()
 const route = useRoute()
-const { adminEmail, logout, can } = useAuth()
+const { adminEmail, can } = useAuth()
 const { get, patch, post } = useApi()
 
 const submissions = ref([])
@@ -306,7 +274,6 @@ const viewMode = ref('inbox')
 // be listed alongside live ones, which both read as active work and — since
 // the list route caps at 100 rows — pushed real leads off the bottom.
 const contactsArchived = ref(false)
-const showChangePassword = ref(false)
 const exporting = ref(false)
 const exportFailed = ref(false)
 const listRef = ref(null)
@@ -737,5 +704,4 @@ async function exportCsv() {
   }
 }
 
-const handleLogout = () => signOutAndLeave(logout, router)
 </script>

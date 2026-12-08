@@ -166,7 +166,7 @@ last enabled administrator can't be demoted or disabled from either place.
 
 ## Activity log
 
-Administrators only (`activity.view`), at **Activity** in the header.
+Administrators only (`activity.view`), at **Activity** in the navigation (the dock on the left).
 Every request that changes something is written to `staff_activity` as
 its response finishes (`server/activity/recorder.js`): who (email and role
 as they were then), what, which record, when, from which IP, and whether
@@ -194,7 +194,7 @@ updated or deleted by the app.
 
 ## Test channel
 
-Administrators only (`forms.test`), at **Test channel** in the header. It
+Administrators only (`forms.test`), at **Test channel** in the navigation (the dock on the left). It
 sends test forms and chats through the real website without them becoming
 leads. **Get a test link** makes a link to the website (good for an hour)
 whose address ends in `#cm-test=<token>`; the website takes the token out

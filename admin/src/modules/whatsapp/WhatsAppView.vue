@@ -4,7 +4,7 @@
        the list, the page header and the address. Only the conversation is
        drawn then; what changes is told to the Inbox instead of a list here. -->
   <div :class="embedded ? 'h-full flex flex-col min-h-0 overflow-hidden' : 'h-dvh flex flex-col bg-brand-surface overflow-hidden'" :style="{ '--wa-s': textScale(profile.textSize) }">
-    <PortalHeader v-if="!embedded" title="WhatsApp" current="whatsapp" label-at="xl" actions-label-at="lg" show-email :notifications="false" />
+    <PortalHeader v-if="!embedded" title="WhatsApp" show-email />
 
     <!-- What sending means right now, before anyone types. Only for accounts
          that may reply: to one that cannot, "replies wait" would promise a
