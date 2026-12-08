@@ -23,6 +23,19 @@ export const SECTIONS = {
 
 export const UPDATES = [
   {
+    id: 'calls-removed-user-history',
+    at: '2026-12-08T21:41:00Z',
+    section: 'calls',
+    any: ['calls.view'],
+    title: 'Old calls came back into Needs attention: fixed',
+    summary: 'On December 7 some callers from weeks ago reappeared in Needs attention, although they had already got through. That was a fault in the portal, and those callers have been taken back out.',
+    points: [
+      'What happened: someone was removed from RingCentral, and the portal stopped counting the calls that person had answered. Missed calls that had been settled by one of those answered calls looked open again.',
+      'It is fixed: removing someone from RingCentral no longer changes calls from before they left. Their answered calls count as answered again.',
+      'If you marked one of those callers Handled in the meantime, nothing is lost: it stays handled.',
+    ],
+  },
+  {
     id: 'whatsapp-files-search-labels',
     at: '2026-12-05T06:26:00Z',
     section: 'whatsapp',

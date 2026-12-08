@@ -131,6 +131,11 @@ export const INTEGRATIONS_SCHEMA_SQL = `
     status TEXT,
     seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );
+  -- An extension removed in RingCentral stays here, marked with when it was
+  -- last missing: the calls it took are still read by what it was (a person,
+  -- a queue). Without it, removing a user turned every call they answered
+  -- into "no outcome recorded" and reopened the misses those calls had closed.
+  ALTER TABLE rc_extensions ADD COLUMN IF NOT EXISTS removed_at TIMESTAMPTZ;
   CREATE INDEX IF NOT EXISTS idx_rc_calls_started ON rc_calls(started_at DESC);
   CREATE INDEX IF NOT EXISTS idx_rc_calls_key ON rc_calls(counterpart_key, started_at);
 
