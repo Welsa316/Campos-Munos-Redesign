@@ -63,7 +63,7 @@
         </RiseIn>
 
         <!-- What is waiting for me: callback reminders and new website messages. -->
-        <RiseIn v-if="canAny('calls.view', 'crm.view')" :delay="0.25" :duration="0.45" :distance="10" class="mt-2">
+        <RiseIn v-if="canAny('calls.view', 'crm.view', 'whatsapp.view', 'sms.view')" :delay="0.25" :duration="0.45" :distance="10" class="mt-2">
           <MyFollowUps />
         </RiseIn>
 
@@ -107,6 +107,7 @@ import { ref, computed, onMounted, onActivated } from 'vue'
 import { zoneMidnightDaysAgo } from '../utils/firmTime.js'
 import { daysAgo, toDate } from '../utils/text.js'
 import { useAuth } from '../composables/useAuth.js'
+import { totalWaiting } from '../modules/inbox/channels.js'
 import { useApi } from '../composables/useApi.js'
 import PortalHeader from '../components/portal/PortalHeader.vue'
 import FaIcon from '../components/FaIcon.vue'
@@ -123,6 +124,8 @@ import { usePortalLang } from '../composables/usePortalLang.js'
 import { roleLabel } from '../i18n/dashboard.js'
 
 const { adminEmail, profile, can, canAny, updateProfile } = useAuth()
+// The inbox is one place for three channels: an account with any of them has it.
+const readsInbox = computed(() => canAny('crm.view', 'whatsapp.view', 'sms.view'))
 const { get } = useApi()
 const { lang, t } = usePortalLang()
 const locale = computed(() => (lang.value === 'es' ? 'es-US' : 'en-US'))
@@ -202,7 +205,7 @@ const summaries = computed(() => {
       pillTone: notReturned ? 'bg-brand-red text-white' : 'bg-white/80 text-danger-ink-strong',
     })
   }
-  if (can('crm.view')) {
+  if (readsInbox.value) {
     const u = unread.value
     out.push({
       key: 'unread',
@@ -217,7 +220,7 @@ const summaries = computed(() => {
       subTone: 'text-glass-navy-ink opacity-70',
       value: !u ? '·' : u.error ? '—' : u.count,
       sub: u?.error ? t('figures.could_not_load') : firstName.value ? t('unread.waiting_for', { name: firstName.value }) : t('unread.sources'),
-      pill: u && !u.error ? (u.count ? oldestPill(u.oldest) : t('unread.all_caught_up')) : null,
+      pill: u && !u.error ? (u.count ? (u.oldest ? oldestPill(u.oldest) : null) : t('unread.all_caught_up')) : null,
       pillTone: 'bg-glass-navy-chip text-glass-navy-ink',
     })
   }
@@ -274,17 +277,11 @@ const cards = computed(() => [
     eyebrow: t('card.calls.eyebrow'), title: t('card.calls.title'),
     description: t('card.calls.description'),
   },
-  can('crm.view') && {
+  readsInbox.value && {
     key: 'inbox', to: { name: 'Inbox' }, icon: 'envelope-open-text',
     tile: 'bg-brand-navy text-white',
     eyebrow: t('card.inbox.eyebrow'), title: t('card.inbox.title'),
     description: t('card.inbox.description'),
-  },
-  can('whatsapp.view') && {
-    key: 'whatsapp', to: { name: 'WhatsApp' }, icon: 'comments',
-    tile: 'bg-emerald-100 text-emerald-700',
-    eyebrow: t('card.whatsapp.eyebrow'), title: t('card.whatsapp.title'),
-    description: t('card.whatsapp.description'),
   },
   canAny('billing.view', 'billing.status', 'whatsapp.contacts') && {
     key: 'billing', to: { name: 'BillingOverview' }, icon: 'file-invoice-dollar',
@@ -346,9 +343,12 @@ function loadFigures({ quiet = false } = {}) {
       .then((d) => { missed.value = d })
       .catch(() => { missed.value = failed(missed.value) })
   }
-  if (can('crm.view')) {
-    withRetry(() => get('/api/submissions/unread-count'))
-      .then((d) => { unread.value = { count: Number(d?.count) || 0, oldest: d?.oldest || null } })
+  if (readsInbox.value) {
+    // The same count the Inbox shows: who is waiting, on every channel this
+    // account reads. How long the oldest website message has waited comes
+    // with it for accounts that read those.
+    withRetry(() => Promise.all([get('/api/inbox/waiting'), can('crm.view') ? get('/api/submissions/unread-count') : null]))
+      .then(([w, d]) => { unread.value = { count: totalWaiting(w), oldest: d?.oldest || null } })
       .catch(() => { unread.value = failed(unread.value) })
   }
 }

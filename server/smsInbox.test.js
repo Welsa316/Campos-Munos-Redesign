@@ -113,7 +113,9 @@ before(async () => {
   app.use('/api/sms', createSmsRouter({ env: { SMS_INBOX_SENDING_ENABLED: 'true' }, sms, now }))
   // As production is until an administrator switches sending on.
   app.use('/api/sms-off', createSmsRouter({ env: {}, sms, now }))
-  app.use('/api/inbox', createInboxRouter({ now }))
+  app.use('/api/inbox', createInboxRouter({ env: { SMS_INBOX_ENABLED: 'true' }, now }))
+  // As production is until an administrator switches reading on.
+  app.use('/api/inbox-off', createInboxRouter({ env: {}, now }))
   server = app.listen(0)
   await new Promise((r) => server.once('listening', r))
   base = `http://127.0.0.1:${server.address().port}`
@@ -395,6 +397,11 @@ test('the inbox lists every channel together, newest first, and each account see
   // Without texts: no text rows.
   assert.ok((await call('GET', '/api/inbox', { cookie: cookies.notexts })).json.rows.every((r) => r.channel !== 'sms'))
   assert.equal((await call('GET', '/api/inbox', { cookie: '' })).status, 401)
+  // Until texts are read into the portal they are not offered as a channel at all.
+  const off = (await call('GET', '/api/inbox-off')).json
+  assert.deepEqual(off.channels, ['web', 'whatsapp'])
+  assert.ok(off.rows.length > 0 && off.rows.every((r) => r.channel !== 'sms' && r.also.every((a) => a.channel !== 'sms')))
+  assert.deepEqual(Object.keys((await call('GET', '/api/inbox-off/waiting')).json).sort(), ['web', 'whatsapp'])
 })
 
 test('the inbox pages by time across channels without losing or repeating a row, even rows that share an instant', { skip: SKIP }, async () => {

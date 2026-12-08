@@ -161,7 +161,7 @@ export function createApp({ env = process.env, log = logger, beforeFallback, rea
   app.use('/api/whatsapp', createWhatsappInboxRouter({ env }))
   // Text conversations, and the one list of every channel (server/inbox/).
   app.use('/api/sms', createSmsRouter({ env }))
-  app.use('/api/inbox', createInboxRouter())
+  app.use('/api/inbox', createInboxRouter({ env }))
   // OAuth connections (RingCentral). The callback is registered with
   // RingCentral as https://api.camulaw.com/api/integrations/ringcentral/callback.
   app.use('/api/integrations', createIntegrationsRouter({ env }))

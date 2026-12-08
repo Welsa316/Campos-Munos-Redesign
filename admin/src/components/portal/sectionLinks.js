@@ -12,8 +12,8 @@ export const SECTIONS = [
   { key: 'home', label: 'Home', icon: 'house', to: { name: 'Home' }, any: [] },
   // What changed, for everyone (each sees the entries for what they can open).
   { key: 'updates', label: 'Updates', icon: 'bullhorn', to: { name: 'Updates' }, any: [] },
-  { key: 'messages', label: 'Messages', icon: 'inbox', to: { name: 'Inbox' }, any: ['crm.view'] },
-  { key: 'whatsapp', label: 'WhatsApp', icon: 'comments', to: { name: 'WhatsApp' }, any: ['whatsapp.view'] },
+  // One inbox for every channel: website messages, WhatsApp chats and texts.
+  { key: 'messages', label: 'Inbox', icon: 'inbox', to: { name: 'Inbox' }, any: ['crm.view', 'whatsapp.view', 'sms.view'] },
   // The router moves an account without billing.view to the first billing
   // tab it may open.
   { key: 'billing', label: 'Billing', icon: 'file-invoice-dollar', to: { name: 'BillingOverview' }, any: ['billing.view', 'billing.status', 'whatsapp.contacts'] },

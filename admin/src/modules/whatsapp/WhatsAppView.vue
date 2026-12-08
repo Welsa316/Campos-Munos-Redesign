@@ -1,7 +1,10 @@
 <template>
   <!-- --wa-s: the person's chat text size (TextSizePicker), as a factor of standard. -->
-  <div class="h-dvh flex flex-col bg-brand-surface overflow-hidden" :style="{ '--wa-s': textScale(profile.textSize) }">
-    <PortalHeader title="WhatsApp" current="whatsapp" label-at="xl" actions-label-at="lg" show-email :notifications="false" />
+  <!-- embedded: one chat inside the Inbox (views/InboxView.vue), which owns
+       the list, the page header and the address. Only the conversation is
+       drawn then; what changes is told to the Inbox instead of a list here. -->
+  <div :class="embedded ? 'h-full flex flex-col min-h-0 overflow-hidden' : 'h-dvh flex flex-col bg-brand-surface overflow-hidden'" :style="{ '--wa-s': textScale(profile.textSize) }">
+    <PortalHeader v-if="!embedded" title="WhatsApp" current="whatsapp" label-at="xl" actions-label-at="lg" show-email :notifications="false" />
 
     <!-- What sending means right now, before anyone types. Only for accounts
          that may reply: to one that cannot, "replies wait" would promise a
@@ -15,19 +18,19 @@
       {{ t('banner.mock') }}
     </p>
 
-    <div v-if="loadingList && !conversations.length" class="flex-1 flex items-center justify-center">
+    <div v-if="!embedded && loadingList && !conversations.length" class="flex-1 flex items-center justify-center">
       <p class="text-gray-500 text-sm font-ui"><i class="fa-solid fa-spinner fa-spin mr-2" aria-hidden="true"></i>{{ t('list.loading') }}</p>
     </div>
-    <div v-else-if="listError && !conversations.length" class="flex-1 flex items-center justify-center">
+    <div v-else-if="!embedded && listError && !conversations.length" class="flex-1 flex items-center justify-center">
       <div class="text-center">
         <p class="text-gray-500 text-sm font-ui mb-3">{{ listError }}</p>
         <button @click="loadList()" class="text-brand-navy text-sm font-ui font-medium hover:underline">{{ t('try_again') }}</button>
       </div>
     </div>
 
-    <div v-else class="flex-1 flex overflow-hidden">
+    <div v-else class="flex-1 flex min-h-0 overflow-hidden">
       <!-- Conversation list -->
-      <div :class="['w-full lg:w-[380px] lg:flex-shrink-0 flex flex-col bg-white lg:border-r border-gray-200', selectedId ? 'hidden lg:flex' : 'flex']">
+      <div v-if="!embedded" :class="['w-full lg:w-[380px] lg:flex-shrink-0 flex flex-col bg-white lg:border-r border-gray-200', selectedId ? 'hidden lg:flex' : 'flex']">
         <div class="px-4 pt-3 pb-2.5 border-b border-gray-100 space-y-2">
           <!-- Search every chat, open or closed: names, the number, what was said. -->
           <div class="flex items-center gap-2">
@@ -110,7 +113,7 @@
       </div>
 
       <!-- Thread -->
-      <div :class="['flex-1 flex flex-col min-w-0 bg-white', selectedId ? 'flex' : 'hidden lg:flex']">
+      <div :class="['flex-1 flex flex-col min-w-0 bg-white', selectedId || embedded ? 'flex' : 'hidden lg:flex']">
         <div v-if="!selectedId" class="flex-1 flex items-center justify-center">
           <div class="text-center">
             <i class="fa-solid fa-comments text-4xl text-gray-200 mb-4" aria-hidden="true"></i>
@@ -359,6 +362,14 @@ import { toDate, isComposing } from '../../utils/text.js'
 import { useT, clockCount } from '../../i18n/translator.js'
 import { WHATSAPP } from '../../i18n/whatsapp.js'
 
+const props = defineProps({
+  // Inside the Inbox: draw only the chat named by conversationId.
+  embedded: { type: Boolean, default: false },
+  conversationId: { type: Number, default: null },
+})
+// For the Inbox: back (leave the chat), changed (its list should read
+// itself again), gone (the chat was deleted).
+const emit = defineEmits(['back', 'changed', 'gone'])
 const route = useRoute()
 const router = useRouter()
 const { can, profile } = useAuth()
@@ -376,7 +387,7 @@ const view = ref('open')
 const conversations = ref([])
 const loadingList = ref(true)
 const listError = ref('')
-const selectedId = ref(route.params.id ? Number(route.params.id) : null)
+const selectedId = ref(props.embedded ? props.conversationId : (route.params.id ? Number(route.params.id) : null))
 const detail = ref(null)
 const detailError = ref('')
 const assignees = ref([])
@@ -426,7 +437,10 @@ const title = computed(() => {
 
 // A poll that started before a view switch must not repaint the old view.
 const latestConversations = latestOnly()
-async function loadList({ silent = false } = {}) {
+async function loadList({ silent = false, poll: polled = false } = {}) {
+  // Embedded: the Inbox owns the list. Tell it to read again, unless this
+  // is only the timer (it has its own).
+  if (props.embedded) { loadingList.value = false; if (!polled) emit('changed'); return }
   if (!silent) { loadingList.value = true; listError.value = '' }
   try {
     // Search words travel in the body: an address is kept in request logs.
@@ -481,11 +495,12 @@ function select(id) {
   selectedId.value = id
   detail.value = null
   arrivalNote.value = ''
-  router.replace({ name: 'WhatsApp', params: { id } })
+  if (!props.embedded) router.replace({ name: 'WhatsApp', params: { id } })
   loadDetail({ scroll: true })
 }
 
 function closeThread() {
+  if (props.embedded) { emit('back'); return }
   selectedId.value = null
   detail.value = null
   router.replace({ name: 'WhatsApp' })
@@ -670,6 +685,7 @@ function onChatDeleted({ hidden }) {
   deleteOpen.value = false
   if (hidden) hiddenCount.value += 1
   toast({ text: t(hidden ? 'chat.deleted_hidden' : 'chat.deleted') })
+  if (props.embedded) { emit('gone'); return }
   closeThread()
   loadList({ silent: true })
 }
@@ -727,17 +743,18 @@ function fullTime(value, l = 'en') {
 
 // --- live updates: same polling as the lead inbox -------------------------------
 const POLL_INTERVAL_MS = 15000
-const poll = useVisiblePoll(async () => { await loadList({ silent: true }); await loadDetail({ silent: true }) }, POLL_INTERVAL_MS)
+const poll = useVisiblePoll(async () => { await loadList({ silent: true, poll: true }); await loadDetail({ silent: true }) }, POLL_INTERVAL_MS)
 
 watch(() => route.params.id, (id) => {
   // Kept alive: leaving for another section is not closing the thread.
-  if (route.name !== 'WhatsApp') return
+  if (props.embedded || route.name !== 'WhatsApp') return
   const n = id ? Number(id) : null
   if (n !== selectedId.value) { if (n) select(n); else closeThread() }
 })
 
 const active = ref(true)
-const setTitle = () => { document.title = `${title.value ? title.value + ' · ' : ''}WhatsApp | Campos Muños Law` }
+// Embedded, the page's title is the Inbox's.
+const setTitle = () => { if (!props.embedded) document.title = `${title.value ? title.value + ' · ' : ''}WhatsApp | Campos Muños Law` }
 watch(title, () => { if (active.value) setTitle() }, { immediate: true })
 
 const listen = () => poll.start()
@@ -746,10 +763,9 @@ const unlisten = () => poll.stop()
 onMounted(async () => {
   get('/api/whatsapp/status').then((s) => { status.value = s }).catch(() => {})
   if (can('whatsapp.manage')) get('/api/whatsapp/assignees').then((a) => { assignees.value = a }).catch(() => {})
-  loadHiddenCount()
-  loadLabels()
+  if (!props.embedded) { loadHiddenCount(); loadLabels() }
   listen()
-  await loadList()
+  await loadList(props.embedded ? { silent: true, poll: true } : {})
   if (selectedId.value) loadDetail({ scroll: true })
 })
 // Kept alive between sections (App.vue): coming back shows the inbox at
@@ -759,9 +775,11 @@ onActivated(() => {
   active.value = true
   if (activations++ === 0) return
   setTitle()
-  // Returning by a link to another conversation opens that one.
-  const n = route.params.id ? Number(route.params.id) : null
-  if (n !== selectedId.value) { if (n) select(n); else closeThread() }
+  if (!props.embedded) {
+    // Returning by a link to another conversation opens that one.
+    const n = route.params.id ? Number(route.params.id) : null
+    if (n !== selectedId.value) { if (n) select(n); else closeThread() }
+  }
   listen()
   poll.tick()
 })

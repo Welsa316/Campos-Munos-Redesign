@@ -224,7 +224,8 @@ function linkFor(e) {
   switch (e.entityType) {
     case 'lead': return { name: 'Inbox', query: { lead: e.entityId } }
     case 'call': return { name: 'Calls', query: { call: e.entityId } }
-    case 'conversation': return { name: 'WhatsApp', params: { id: e.entityId } }
+    case 'conversation': return { name: 'Inbox', query: { wa: e.entityId } }
+    case 'sms_conversation': return { name: 'Inbox', query: { sms: e.entityId } }
     case 'import': return { name: 'BillingImportDetail', params: { id: e.entityId } }
     case 'account': return e.action.startsWith('team.') ? { name: 'Team' } : null
     default: return null

@@ -8,8 +8,9 @@ import getPool from '../db/pool.js'
 import requireAuth from '../middleware/auth.js'
 import { requireAnyCapability, can } from '../middleware/requireCapability.js'
 import { listInbox, inboxWaiting, CHANNELS, CHANNEL_CAPABILITY, VIEWS } from '../inbox/list.js'
+import { smsInboxEnabled } from '../sms/inbox.js'
 
-export function createInboxRouter({ db = null, now = () => new Date() } = {}) {
+export function createInboxRouter({ db = null, env = process.env, now = () => new Date() } = {}) {
   const router = Router()
   const pool = () => db || getPool()
   const wrap = (fn) => async (req, res) => {
@@ -18,7 +19,10 @@ export function createInboxRouter({ db = null, now = () => new Date() } = {}) {
       res.status(500).json({ error: 'Internal server error' })
     }
   }
-  const allowed = (req) => CHANNELS.filter((c) => can(req, CHANNEL_CAPABILITY[c]))
+  // Texts are a channel only once the portal reads them (SMS_INBOX_ENABLED):
+  // until then there is nothing to list, and an empty channel in the filter
+  // would only raise the question of where the texts are.
+  const allowed = (req) => CHANNELS.filter((c) => can(req, CHANNEL_CAPABILITY[c]) && (c !== 'sms' || smsInboxEnabled(env)))
   // What was asked for, narrowed to what the account may read.
   const wanted = (req, raw) => {
     const mine = allowed(req)
