@@ -214,6 +214,53 @@ export async function listInboundSms(db, config, { dateFrom, deps = {} } = {}) {
   return out.sort((a, b) => a.at - b.at)
 }
 
+const ALL_PER_PAGE = 100
+/** How many pages one read of both directions may take (100 messages a page). */
+export const ALL_MAX_PAGES = 100
+
+/**
+ * Every one-to-one text to or from this extension since `dateFrom`, both
+ * directions, oldest first, for the staff inbox (server/sms/inbox.js):
+ * [{ id, direction: 'in' | 'out', otherKey, otherNumber, text, at, status,
+ *    errorCode, hasAttachment }]. Outgoing ones include texts staff sent
+ * from RingCentral's own app. A text to several people at once is left out:
+ * it is not a conversation with any one of them. `truncated` on the array
+ * says the page limit was reached before the end.
+ * Throws RingCentralApiError / NotConnected.
+ */
+export async function listSmsMessages(db, config, { dateFrom, deps = {}, maxPages = ALL_MAX_PAGES } = {}) {
+  const token = await tokenFor(db, config, deps)
+  const out = []
+  let truncated = false
+  for (let page = 1; ; page++) {
+    const res = await rcGet(config, token, STORE_PATH, { messageType: 'SMS', dateFrom: new Date(dateFrom).toISOString(), perPage: ALL_PER_PAGE, page }, deps)
+    for (const m of res.records || []) {
+      if (m?.id == null || (m.type && m.type !== 'SMS')) continue
+      const direction = m.direction === 'Inbound' ? 'in' : m.direction === 'Outbound' ? 'out' : null
+      if (!direction) continue
+      if (direction === 'out' && Array.isArray(m.to) && m.to.length > 1) continue
+      const other = direction === 'in' ? m.from?.phoneNumber : m.to?.[0]?.phoneNumber
+      const digits = phoneDigits(other)
+      const at = m.creationTime ? new Date(m.creationTime) : null
+      if (!digits || !at || Number.isNaN(at.getTime())) continue
+      out.push({
+        id: String(m.id), direction, otherKey: phoneKey(digits), otherNumber: `+${digits}`,
+        text: typeof m.subject === 'string' ? m.subject : '', at,
+        status: m.messageStatus || m.to?.[0]?.messageStatus || null,
+        errorCode: safeDeliveryCode(m.deliveryErrorCode),
+        // A picture or a file came with it (MMS). The portal shows that one did; it stays in RingCentral.
+        hasAttachment: Array.isArray(m.attachments) && m.attachments.some((a) => a?.type && a.type !== 'Text'),
+      })
+    }
+    const pages = Number(res.paging?.totalPages) || 1
+    if (page >= pages) break
+    if (page >= maxPages) { truncated = true; break }
+  }
+  out.sort((a, b) => a.at - b.at)
+  out.truncated = truncated
+  return out
+}
+
 /** The provider the automation uses; tests pass a fake with the same four functions. */
 export function createRingCentralSms(db, config, { env = process.env, deps = {} } = {}) {
   return {
@@ -222,7 +269,9 @@ export function createRingCentralSms(db, config, { env = process.env, deps = {} 
     send: (msg, opts = {}) => sendSms(db, config, msg, { deps, ...opts }),
     delivery: (id) => smsDelivery(db, config, id, { deps }),
     inbound: (opts) => listInboundSms(db, config, { ...opts, deps }),
+    // Both directions, with their words, for the staff inbox.
+    messages: (opts) => listSmsMessages(db, config, { ...opts, deps }),
   }
 }
 
-export default { smsCapability, sendSms, smsDelivery, listInboundSms, createRingCentralSms, deliveryErrorKind, UNAVAILABLE }
+export default { smsCapability, sendSms, smsDelivery, listInboundSms, listSmsMessages, createRingCentralSms, deliveryErrorKind, UNAVAILABLE }

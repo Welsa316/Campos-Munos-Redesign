@@ -5,13 +5,14 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { missingKeys, makeTranslate } from '../src/i18n/translator.js'
 import { WHATSAPP } from '../src/i18n/whatsapp.js'
+import { INBOX } from '../src/i18n/inbox.js'
 import { REMINDERS } from '../src/i18n/reminders.js'
 import { CONTACTS } from '../src/i18n/contacts.js'
 import { dueChoices, dueProblem, dueLine } from '../src/modules/reminders/dueChoices.js'
 import { deliveryNote } from '../src/modules/reminders/reminderText.js'
 import { historyLine, historyWhen, sourceName } from '../src/modules/contacts/historyText.js'
 
-const DICTS = { WHATSAPP, REMINDERS, CONTACTS }
+const DICTS = { WHATSAPP, REMINDERS, CONTACTS, INBOX }
 const holes = (v) => [...new Set(JSON.stringify(v).match(/\{\w+\}/g) ?? [])].sort()
 
 for (const [name, dict] of Object.entries(DICTS)) {

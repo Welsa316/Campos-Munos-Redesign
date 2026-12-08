@@ -16,7 +16,8 @@ const props = defineProps({
 })
 
 const svg = computed(() => {
-  const def = findIconDefinition({ prefix: 'fas', iconName: props.name })
+  // Solid icons, and the few brand marks the portal shows (WhatsApp).
+  const def = findIconDefinition({ prefix: 'fas', iconName: props.name }) || findIconDefinition({ prefix: 'fab', iconName: props.name })
   if (!def) return ''
   return icon(def, { classes: props.spin ? ['fa-spin'] : [] }).html.join('')
 })

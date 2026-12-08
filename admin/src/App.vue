@@ -51,7 +51,8 @@ import { useReminderAlerts } from './modules/reminders/useReminderAlerts.js'
 
 // Each refreshes itself when shown again (onActivated) and stops polling
 // while hidden (onDeactivated).
-const KEPT = ['DashboardView', 'InboxView', 'CallsView', 'WhatsAppView']
+// (A WhatsApp chat is drawn inside InboxView now, and is kept with it.)
+const KEPT = ['DashboardView', 'InboxView', 'CallsView']
 const { isAuthenticated } = useAuth()
 // A callback reminder falling due while the portal is open: a toast with Open.
 useReminderAlerts()

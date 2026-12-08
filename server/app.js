@@ -19,6 +19,8 @@ import { createTestChannelRouter } from './routes/testChannel.js'
 import { createBillingRouter } from './routes/billing.js'
 import whatsappRoutes from './routes/whatsapp.js'
 import { createWhatsappInboxRouter } from './routes/whatsappInbox.js'
+import { createSmsRouter } from './routes/sms.js'
+import { createInboxRouter } from './routes/inbox.js'
 import { redactUrlSecrets } from './utils/redactUrl.js'
 import { createIntegrationsRouter } from './routes/integrations.js'
 import { createCallsRouter } from './routes/calls.js'
@@ -157,6 +159,9 @@ export function createApp({ env = process.env, log = logger, beforeFallback, rea
   app.use('/api/submissions', submissionRoutes)
   app.use('/api/billing', createBillingRouter({ env }))
   app.use('/api/whatsapp', createWhatsappInboxRouter({ env }))
+  // Text conversations, and the one list of every channel (server/inbox/).
+  app.use('/api/sms', createSmsRouter({ env }))
+  app.use('/api/inbox', createInboxRouter({ env }))
   // OAuth connections (RingCentral). The callback is registered with
   // RingCentral as https://api.camulaw.com/api/integrations/ringcentral/callback.
   app.use('/api/integrations', createIntegrationsRouter({ env }))

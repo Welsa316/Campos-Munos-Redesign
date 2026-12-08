@@ -17,6 +17,9 @@ export const CAPABILITIES = {
   'whatsapp.manage': 'Assign WhatsApp conversations, add internal notes, close and reopen, label chats and save a name for a number',
   'whatsapp.delete': 'Delete WhatsApp messages and chats from the portal, and hide numbers (a coworker, a personal chat) so they stop appearing',
   'whatsapp.contacts': 'Edit client WhatsApp numbers and record consent (opt in or out)',
+  'sms.view': 'Read text message (SMS) conversations on the firm’s RingCentral number, with their internal notes and assignments',
+  'sms.send': 'Send text messages from the portal, to people who texted the firm or agreed to be texted',
+  'sms.manage': 'Assign text conversations, add internal notes, close and reopen, and save a name for a number',
   'billing.status': 'Read-only invoice list: status, balance and next due date',
   'billing.view': 'Read all billing records: overview, invoice history, imports, sync runs, reminders',
   'billing.import': 'Upload, map, approve or cancel eImmigration report imports',
@@ -64,6 +67,7 @@ export const ROLES = {
     capabilities: [
       'crm.view', 'crm.manage', 'crm.export',
       'whatsapp.view', 'whatsapp.send', 'whatsapp.manage', 'whatsapp.delete', 'whatsapp.contacts',
+      'sms.view', 'sms.send', 'sms.manage',
       'billing.status',
       'calls.view', 'calls.place', 'calls.exclude',
     ],
@@ -74,7 +78,7 @@ export const ROLES = {
   // Billing).
   receptionist: {
     label: 'Receptionist',
-    capabilities: ['crm.view', 'whatsapp.view', 'whatsapp.send', 'whatsapp.manage', 'whatsapp.delete', 'calls.view', 'calls.place', 'calls.exclude'],
+    capabilities: ['crm.view', 'whatsapp.view', 'whatsapp.send', 'whatsapp.manage', 'whatsapp.delete', 'sms.view', 'sms.send', 'sms.manage', 'calls.view', 'calls.place', 'calls.exclude'],
   },
   // Supervises the intake channels without speaking for the firm on
   // WhatsApp: works website leads (no CSV export), assigns, notes, closes
@@ -86,6 +90,7 @@ export const ROLES = {
     capabilities: [
       'crm.view', 'crm.manage',
       'whatsapp.view', 'whatsapp.manage', 'whatsapp.delete',
+      'sms.view', 'sms.manage',
       'calls.view', 'calls.place', 'calls.exclude',
     ],
   },
@@ -95,6 +100,7 @@ export const ROLES = {
     label: 'Billing paralegal',
     capabilities: [
       'whatsapp.view', 'whatsapp.send', 'whatsapp.manage', 'whatsapp.delete', 'whatsapp.contacts',
+      'sms.view', 'sms.send', 'sms.manage',
       'billing.status', 'billing.view', 'billing.import', 'billing.reconcile', 'billing.sync', 'billing.reminders',
     ],
   },

@@ -27,19 +27,41 @@ function openable(canAny) {
   return out.sort()
 }
 
-test('an Office Manager gets Messages, WhatsApp and Calls in the navigation, and nothing else', () => {
-  assert.deepEqual(visibleSections(office).map((s) => s.key), ['home', 'updates', 'messages', 'whatsapp', 'calls'])
+// WhatsApp is no longer a section of its own: its chats are in the one inbox
+// (the 'messages' section), with website messages and texts.
+test('an Office Manager gets the Inbox and Calls in the navigation, and nothing else', () => {
+  assert.deepEqual(visibleSections(office).map((s) => s.key), ['home', 'updates', 'messages', 'calls'])
 })
 
-test('an Office Manager can open the lead, WhatsApp and call screens, and no billing or administrator screen', () => {
+test('the inbox is one place for three channels: an account with any one of them has it', () => {
+  const paralegal = holders(resolveCapabilities({ role: 'billing_paralegal' }))
+  // No website messages, but WhatsApp and texts: the Inbox is theirs too.
+  assert.equal(paralegal('crm.view'), false)
+  assert.ok(visibleSections(paralegal).some((s) => s.key === 'messages'))
+  assert.ok(openable(paralegal).includes('Inbox'))
+  for (const one of ['crm.view', 'whatsapp.view', 'sms.view']) {
+    const only = holders(new Set([one]))
+    assert.ok(visibleSections(only).some((s) => s.key === 'messages') && openable(only).includes('Inbox'), one)
+  }
+  const none = holders(new Set(['billing.status']))
+  assert.ok(!visibleSections(none).some((s) => s.key === 'messages') && !openable(none).includes('Inbox'))
+})
+
+test('the old WhatsApp address still works: it opens the chat in the inbox', () => {
+  const old = routes.find((r) => r.name === 'WhatsApp')
+  assert.deepEqual(old.redirect({ params: { id: '42' } }), { name: 'Inbox', query: { wa: '42' } })
+  assert.deepEqual(old.redirect({ params: {} }), { name: 'Inbox', query: {} })
+})
+
+test('an Office Manager can open the inbox and call screens, and no billing or administrator screen', () => {
   const names = openable(office)
-  for (const n of ['Inbox', 'WhatsApp', 'Calls', 'Home', 'Updates']) assert.ok(names.includes(n), `${n} opens`)
+  for (const n of ['Inbox', 'Calls', 'Home', 'Updates']) assert.ok(names.includes(n), `${n} opens`)
   for (const n of names) assert.ok(!n.startsWith('Billing'), `${n}: no billing`)
   for (const n of ['Team', 'Activity', 'Integrations', 'Automation', 'TestChannel']) assert.ok(!names.includes(n), `${n} stays closed`)
 })
 
 test('the receptionist portal is unchanged by the new role', () => {
-  assert.deepEqual(visibleSections(reception).map((s) => s.key), ['home', 'updates', 'messages', 'whatsapp', 'calls'])
+  assert.deepEqual(visibleSections(reception).map((s) => s.key), ['home', 'updates', 'messages', 'calls'])
   assert.deepEqual(openable(reception), openable(office), 'the same screens; what differs is inside them')
 })
 

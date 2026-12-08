@@ -102,6 +102,19 @@ export const ACTIONS = {
   'DELETE /api/whatsapp/hidden-numbers/:phone': { key: 'whatsapp.number_shown', label: 'Let a hidden WhatsApp number back into the portal',
     details: (req) => ({ number: last4(req.params?.phone) }) },
 
+  // Text messages (SMS) in the inbox
+  'POST /api/sms/conversations': { key: 'sms.opened_for_lead', label: 'Opened a text conversation with a website lead', entity: 'lead',
+    details: (req) => ({ leadId: Number(body(req).leadId) || null }) },
+  'POST /api/sms/conversations/:id/messages': { key: 'sms.replied', label: 'Sent a text message', entity: 'sms_conversation' },
+  'POST /api/sms/conversations/:id/notes': { key: 'sms.note_added', label: 'Added a note to a text conversation', entity: 'sms_conversation' },
+  'PUT /api/sms/conversations/:id/assignee': { key: 'sms.assigned', label: 'Reassigned a text conversation', entity: 'sms_conversation',
+    details: (req) => ({ assigneeId: body(req).accountId ?? null }) },
+  'PUT /api/sms/conversations/:id/status': { key: 'sms.status', label: 'Closed or reopened a text conversation', entity: 'sms_conversation',
+    details: (req) => ({ status: body(req).status }) },
+  'PUT /api/sms/conversations/:id/name': { key: 'sms.name_saved', label: 'Saved or cleared the name for a texting number', entity: 'sms_conversation' },
+  // A search changes nothing (a POST only to keep its words out of request logs).
+  'POST /api/inbox/search': { skip: true },
+
   // Calls (RingCentral)
   'POST /api/calls/sync': { key: 'calls.refreshed', label: 'Refreshed the call log' },
   'POST /api/calls/:id/exclusion': { key: 'calls.excluded', label: 'Marked a missed call as needing no callback', entity: 'call',
