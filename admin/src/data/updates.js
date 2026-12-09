@@ -24,7 +24,7 @@ export const SECTIONS = {
 export const UPDATES = [
   {
     id: 'navigation-in-theme-colours',
-    at: '2026-12-08T23:06:00Z',
+    at: '2026-12-09T01:23:00Z',
     section: 'everyone',
     any: [],
     title: 'The left panel and page tops now match your theme',
