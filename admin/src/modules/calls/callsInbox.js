@@ -176,6 +176,8 @@ export function followUpLine(c, now = Date.now(), lang = 'en') {
     return { tone: 'done', text: T(c.connectedFollowUp.kind === 'called_back' ? 'line.called_back' : 'line.reached_later', { at }) }
   }
   if (c.needsReview) return { tone: 'quiet', text: T('line.review') }
+  // It ended at the phone system before any phone rang: nobody missed it.
+  if (c.neverRang) return { tone: 'quiet', text: T('line.never_rang') }
   if (!c.needsAttention) return null
   if (c.attemptAt) return { tone: 'open', text: T('line.tried_once', { at: inline(when(c.attemptAt, now, lang), lang) }) }
   if (c.attentionGroup === 'waiting') {
@@ -195,6 +197,8 @@ export function followUpDetail(c, now = Date.now(), lang = 'en') {
     const note = c.handled.note ? ` “${c.handled.note}”` : ''
     return T(c.handled.bulk ? 'detail.cleared' : 'detail.handled', { by, at: inline(when(c.handled.at, now, lang), lang), note })
   }
+  // Before the later contact: that "closes" an open call, and this one never was.
+  if (c.neverRang) return T('detail.never_rang')
   if (c.connectedFollowUp) {
     const at = inline(when(c.connectedFollowUp.at, now, lang), lang)
     return T(c.connectedFollowUp.kind === 'called_back' ? 'detail.called_back' : 'detail.reached_later', { at })

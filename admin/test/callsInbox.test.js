@@ -135,3 +135,24 @@ test('a call in the review group asks someone to check, and claims nobody missed
   // Once dealt with, it reads as handled like any other call.
   assert.equal(followUpLine({ ...c, needsReview: false, handled: { at: '2026-11-05T17:10:00Z', by: 'Yoletty' } }, NOW).tone, 'done')
 })
+
+test('a call that never rang says it is not a missed call, in both languages, and never asks for a callback', () => {
+  const c = call({ classification: 'ended_before_ringing', needsAttention: false, neverRang: true, attentionGroup: null })
+  assert.deepEqual(followUpLine(c, NOW), { tone: 'quiet', text: 'Not a missed call' })
+  assert.deepEqual(followUpLine(c, NOW, 'es'), { tone: 'quiet', text: 'No es una llamada perdida' })
+  const detail = followUpDetail(c, NOW)
+  assert.match(detail, /before any phone rang/)
+  assert.match(detail, /not a missed call/)
+  assert.match(detail, /not counted against anyone/)
+  assert.match(followUpDetail(c, NOW, 'es'), /No es una llamada perdida/)
+  // Someone spoke with them afterwards: the row says so, and the card does
+  // not say that "closed" a call that was never open.
+  const later = { ...c, connectedFollowUp: { at: '2026-11-05T17:20:00Z', kind: 'called_back' } }
+  assert.deepEqual(followUpLine(later, NOW), { tone: 'done', text: 'Called back and connected · 11:20 AM' })
+  assert.match(followUpDetail(later, NOW), /not a missed call/)
+  assert.doesNotMatch(followUpDetail(later, NOW), /closed it/)
+  // A number marked as needing no callback (spam) says that instead.
+  assert.deepEqual(followUpLine({ ...c, exclusion: { scope: 'number' } }, NOW), { tone: 'quiet', text: 'No callback needed' })
+  // An outgoing call is never one of these, whatever it carries.
+  assert.equal(followUpLine({ ...c, direction: 'outbound' }, NOW), null)
+})
