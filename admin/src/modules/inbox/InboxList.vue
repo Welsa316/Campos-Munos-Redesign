@@ -56,7 +56,9 @@
       </select>
     </div>
 
-    <p v-if="rows.length" :role="searching ? 'status' : undefined" class="px-5 pt-3 pb-1 text-[11px] font-ui text-gray-500 tabular-nums">
+    <!-- How many: said once the server has (a list shown early from what was
+         on screen is only its top, see reset below). -->
+    <p v-if="rows.length && settled" :role="searching ? 'status' : undefined" class="px-5 pt-3 pb-1 text-[11px] font-ui text-gray-500 tabular-nums">
       {{ searching ? t('search.count', { count: rows.length }) : t(next ? 'count.more' : 'count', { count: rows.length }) }}
     </p>
     <div v-if="!rows.length" class="flex-1 flex items-center justify-center p-8 text-center" :role="error ? 'alert' : 'status'">
@@ -161,6 +163,7 @@ import { useT } from '../../i18n/translator.js'
 import { INBOX } from '../../i18n/inbox.js'
 import { MESSAGES } from '../../i18n/messages.js'
 import { CHANNEL, rowTarget, sameTarget, mergePages } from './channels.js'
+import { createListCache } from './listCache.js'
 
 const props = defineProps({
   // The conversation open beside the list: { channel, id }, or null.
@@ -195,6 +198,14 @@ const searchField = ref(null)
 // Two letters before anything is searched: one matches nearly everything.
 const searching = computed(() => query.value.trim().length >= 2)
 const latest = latestOnly()
+// The lists read so far, so that going back to one shows it at once
+// (listCache.js). shownFor: the filters the rows on screen belong to.
+// settled: those rows are the list as the server gave it, or all of it;
+// false while they are only its top, shown early.
+const cache = createListCache()
+let shownFor = null
+const settled = ref(true)
+const filters = () => ({ channel: channel.value, view: view.value, label: label.value, leadStatus: leadStatus.value, q: searching.value ? query.value.trim() : '' })
 
 const isSelected = (r) => sameTarget(props.selected, r)
 const waitingFor = (c) => (c === 'all' ? Object.values(counts.value).reduce((n, v) => n + (Number(v) || 0), 0) : Number(counts.value[c]) || 0)
@@ -209,37 +220,68 @@ const shown = (phone) => {
 const dress = (list) => list.map((r) => ({ ...r, phoneShown: shown(r.phone) }))
 
 // What the filters ask for, the same for a page, a poll and "Load older".
-function ask(cursor = null) {
-  const only = channel.value === 'all' ? undefined : channel.value
-  if (searching.value) {
-    return post('/api/inbox/search', { q: query.value.trim(), channel: only, label: label.value ?? undefined, ...(cursor || {}) })
+function ask(cursor = null, f = filters()) {
+  const only = f.channel === 'all' ? undefined : f.channel
+  if (f.q) {
+    return post('/api/inbox/search', { q: f.q, channel: only, label: f.label ?? undefined, ...(cursor || {}) })
   }
-  const p = new URLSearchParams({ view: view.value })
+  const p = new URLSearchParams({ view: f.view })
   if (only) p.set('channel', only)
-  if (label.value && only === 'whatsapp') p.set('label', String(label.value))
-  if (leadStatus.value && only === 'web') p.set('status', leadStatus.value)
+  if (f.label && only === 'whatsapp') p.set('label', String(f.label))
+  if (f.leadStatus && only === 'web') p.set('status', f.leadStatus)
   if (cursor) { p.set('before', cursor.before); p.set('key', cursor.key) }
   return get(`/api/inbox?${p}`)
+}
+
+// Once the list of every channel is up, each channel's own list is read
+// quietly behind it and kept, so the first switch to WhatsApp, Text or
+// Website has no wait either. Once per view; a read that failed is tried
+// again at the next poll.
+const warming = new Set()
+function warm(f) {
+  if (f.channel !== 'all' || f.q || f.label || f.leadStatus || channels.value.length < 2) return
+  for (const c of channels.value) {
+    const one = { ...f, channel: c }
+    const key = `${c} ${f.view}`
+    if (cache.has(one) || warming.has(key)) continue
+    warming.add(key)
+    ask(null, one)
+      // She may have opened it herself meanwhile: hers is the newer reading.
+      .then((r) => { if (!cache.has(one)) cache.put(one, { rows: dress(r.rows), next: r.next }) })
+      .catch(() => {})
+      .finally(() => warming.delete(key))
+  }
 }
 
 async function load({ silent = false } = {}) {
   if (!silent) { loading.value = true; error.value = false }
   const started = Date.now()
+  const asked = filters()
+  // A load that a newer one has overtaken leaves "loading" to the newer one.
+  let current = false
   try {
-    const r = await latest(() => ask())
+    const r = await latest(() => ask(null, asked))
     // A slow answer for filters she has since changed is dropped.
     if (!r.current) return
+    current = true
     settleEntryColors('lead', started)
     channels.value = r.value.channels
     const fresh = dress(r.value.rows)
+    cache.put(asked, { rows: fresh, next: r.value.next })
     rows.value = mergePages(fresh, older.value)
     // Older pages were loaded: the end of the list is theirs to say.
     if (!older.value.length) next.value = r.value.next
+    shownFor = asked
+    settled.value = true
     error.value = false
+    warm(asked)
   } catch {
-    if (!silent) error.value = true
+    // Only the newest load's failure arrives here.
+    current = true
+    // A quiet re-read that failed says nothing, unless someone is watching a spinner for it.
+    if (!silent || loading.value) error.value = true
   } finally {
-    loading.value = false
+    if (current) loading.value = false
   }
 }
 
@@ -272,9 +314,20 @@ function loadLabels() {
 }
 
 // A different list, not a newer copy of this one: start from its top.
+// The server takes a moment to answer, and until it did the old list used
+// to stay on screen under the new filter. Now the new list is shown at
+// once from what is on hand: the page as it was last read, else the rows on
+// screen that belong in it (the true top of it, see listCache.js), else a
+// spinner rather than the wrong conversations. The server is asked either
+// way, and its answer is what stays.
 function reset() {
+  const to = filters()
+  const now = cache.instant(to, shownFor && { filter: shownFor, rows: rows.value, next: next.value, whole: settled.value && !next.value })
   older.value = []
-  next.value = null
+  rows.value = now ? now.rows : []
+  next.value = now ? now.next : null
+  settled.value = now ? now.exact || now.whole : true
+  shownFor = now ? to : null
   listEl.value?.scrollTo({ top: 0 })
   load()
 }
