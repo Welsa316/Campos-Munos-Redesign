@@ -417,7 +417,8 @@ export function buildCustomTheme(input) {
   Object.assign(t, derived(t, c.base))
   // Measured versions of what derived() would mix or fix, where a pairing
   // must hold for any colour.
-  t['primary-ring'] = readable(light ? primary : t['focus-ring'], [surface, page], UI)
+  // Also the dock's here-mark and Updates dot, which sit on its icon chips.
+  t['primary-ring'] = readable(light ? primary : t['focus-ring'], [surface, page, t['surface-subtle'], t['surface-hover'], t['primary-soft']], UI)
   // The "inverse" button (Save) is near-black (light) or a lifted slate
   // (dark) under white words; when the buttons carry dark words (a yellow
   // or pink primary), it would turn a washed-out grey, so it takes the
