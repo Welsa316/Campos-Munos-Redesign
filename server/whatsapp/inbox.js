@@ -89,11 +89,20 @@ export async function listConversations(db, { view = 'open', accountId, q = '', 
   const term = typeof q === 'string' ? q.replace(/\s+/g, ' ').trim().slice(0, MAX_SEARCH_LENGTH) : ''
   const folded = foldText(term)
 
+  // The names of clients on file, by number. A search needs them before it
+  // can ask (a client's name finds their chat); a plain list only needs
+  // them to name its rows, so there they are asked for alongside the list
+  // rather than ahead of it: one wait on the database, not two.
   const namesByPhone = new Map()
-  for (const k of (await db.query(
+  const askNames = () => db.query(
     `SELECT k.phone_e164, bc.display_name FROM billing_client_contacts k
        JOIN billing_clients bc ON bc.id = k.client_id WHERE k.phone_e164 IS NOT NULL AND bc.display_name IS NOT NULL`
-  )).rows) namesByPhone.set(k.phone_e164, [...(namesByPhone.get(k.phone_e164) || []), k.display_name])
+  )
+  const keepNames = (found) => { for (const k of found.rows) namesByPhone.set(k.phone_e164, [...(namesByPhone.get(k.phone_e164) || []), k.display_name]) }
+  const namesAsked = term ? null : askNames()
+  // Should the list's own query fail first, this one's failure is already heard.
+  namesAsked?.catch(() => {})
+  if (term) keepNames(await askNames())
   const clientNames = (waId) => [...new Set(phoneVariants(waId).flatMap((v) => namesByPhone.get(v) || []))].sort().join(', ') || null
 
   const params = []
@@ -154,6 +163,7 @@ export async function listConversations(db, { view = 'open', accountId, q = '', 
       LIMIT 200`,
     params
   )
+  if (namesAsked) keepNames(await namesAsked)
   const windowMs = WINDOW_HOURS * 3600 * 1000
   return rows.map((r) => ({
     id: Number(r.id),
