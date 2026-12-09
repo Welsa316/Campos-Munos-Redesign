@@ -27,10 +27,11 @@
           <div class="flex-1 overflow-y-auto overscroll-contain px-5 sm:px-6 py-4 flex flex-col gap-5">
             <!-- Preview: drawn from the live tokens, so it is the theme itself. -->
             <section :aria-label="t('editor.preview')" class="shrink-0 rounded-2xl overflow-hidden ring-1 ring-gray-200" style="background: var(--app-bg)">
-              <div class="flex items-center gap-1 px-3 h-10" style="background: var(--sidebar-bg)">
-                <span class="w-5 h-5 rounded-full mr-1.5" style="background: var(--icon-on-sidebar); opacity: 0.85" aria-hidden="true"></span>
-                <span class="px-2.5 py-1 rounded-full text-[12px] font-semibold" style="background: var(--sidebar-active); color: var(--text-on-sidebar)">{{ t('preview.tab') }}</span>
-                <span class="px-2.5 py-1 text-[12px] font-medium" style="color: var(--text-sidebar-muted)">{{ t('preview.tab2') }}</span>
+              <!-- The navigation takes the page's colours, as the dock does. -->
+              <div class="flex items-center gap-1 px-3 h-10" style="box-shadow: inset 0 -1px 0 var(--border)">
+                <span class="w-5 h-5 rounded-full mr-1.5" style="background: var(--primary); opacity: 0.85" aria-hidden="true"></span>
+                <span class="px-2.5 py-1 rounded-full text-[12px] font-semibold" style="background: var(--primary-soft); color: var(--text-link)">{{ t('preview.tab') }}</span>
+                <span class="px-2.5 py-1 text-[12px] font-medium" style="color: var(--text-secondary)">{{ t('preview.tab2') }}</span>
               </div>
               <div class="p-3 flex flex-col gap-2.5">
                 <div class="grid grid-cols-[7fr_5fr] gap-2">
@@ -79,7 +80,7 @@
               </div>
             </div>
 
-            <ColourRow v-for="key in CUSTOM_MAIN" :key="key" :name="t(`color.${key}`)" :hint="t(`hint.${key}`)" :id="`custom-${key}`"
+            <ColourRow v-for="key in MAIN_SHOWN" :key="key" :name="t(`color.${key}`)" :hint="t(`hint.${key}`)" :id="`custom-${key}`"
               :value="draft[key]" :swatches="swatchesFor(key)" :t="t" @pick="(hex) => set(key, hex)" />
 
             <details class="group rounded-2xl ring-1 ring-gray-200" :open="advancedOpen" @toggle="advancedOpen = $event.target.open">
@@ -89,7 +90,7 @@
               </summary>
               <div class="px-4 pb-4 pt-1 flex flex-col gap-5">
                 <p class="text-[12px] text-gray-500">{{ t('editor.more_hint') }}</p>
-                <ColourRow v-for="key in CUSTOM_ADVANCED" :key="key" :name="t(`color.${key}`)" :id="`custom-${key}`"
+                <ColourRow v-for="key in ADVANCED_SHOWN" :key="key" :name="t(`color.${key}`)" :id="`custom-${key}`"
                   :value="draft[key] || null" :auto-value="autoValue(key)" :swatches="ADVANCED_SWATCHES" :t="t"
                   @pick="(hex) => set(key, hex)" @auto="unset(key)" />
               </div>
@@ -161,6 +162,12 @@ const SWATCHES = {
 }
 const ADVANCED_SWATCHES = ['#111111', '#FFFFFF', '#003F8D', '#CE1D1D', '#176F6A', '#69518D', '#E8A33D', '#2E7D32', '#B4501A', '#C2185B', '#5D6876', '#0B6E99']
 const swatchesFor = (key) => SWATCHES[key][draft.value.base]
+// The navigation takes the page's colours now, so its own colours (the old
+// header bar and its selected tab) have nothing left to paint: no picker for
+// them. A saved theme keeps the values; they only tint the charts' accents.
+const NAV_KEYS = ['header', 'navActive']
+const MAIN_SHOWN = CUSTOM_MAIN.filter((k) => !NAV_KEYS.includes(k))
+const ADVANCED_SHOWN = CUSTOM_ADVANCED.filter((k) => !NAV_KEYS.includes(k))
 
 const draft = ref(customFromTheme(DEFAULT_THEME))
 const origin = ref(null) // what Reset goes back to
@@ -177,7 +184,7 @@ let saved = false
 const built = computed(() => buildCustomTheme(draft.value))
 const changed = computed(() => JSON.stringify(draft.value) !== JSON.stringify(origin.value))
 const adjustedText = computed(() => {
-  const keys = built.value?.adjusted || []
+  const keys = (built.value?.adjusted || []).filter((k) => !NAV_KEYS.includes(k))
   return keys.length ? t('adjusted', { list: keys.map((k) => t(`color.${k}`)).join(', ') }) : ''
 })
 const autoValue = (key) => {
@@ -203,7 +210,7 @@ watch(() => props.visible, (v) => {
     startFrom.value = ''
     error.value = ''
     saving.value = false
-    advancedOpen.value = CUSTOM_ADVANCED.some((k) => draft.value[k])
+    advancedOpen.value = ADVANCED_SHOWN.some((k) => draft.value[k])
     previouslyFocused = document.activeElement
     preview()
     nextTick(() => closeRef.value?.focus())

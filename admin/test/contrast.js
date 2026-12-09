@@ -40,9 +40,7 @@ export const PAIRS = [
   ['icon-active', ['surface'], UI],
   ['icon-primary', ['surface', 'app-bg'], UI],
   ['icon-secondary', ['surface'], UI],
-  // The dock (PortalDock.vue): the current icon on its chip, a hovered icon
-  // on the chip, and the here-mark and focus ring on the dock itself.
-  ['icon-sidebar-active', ['sidebar-active', 'sidebar-hover', 'sidebar-bg'], UI],
+  ['icon-sidebar-active', ['sidebar-active'], UI],
 ]
 
 // rgb(r g b / a) over an opaque #rrggbb, as the browser blends it.

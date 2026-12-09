@@ -5,16 +5,19 @@
        With a mouse and room for it (768px and up, a hovering pointer): a dock
        floating on the left. Every section the account may open, the current
        one marked, then the account's own actions. Icons swell as the pointer
-       nears them (twice the size under it, falling off over 150px) and a soft
-       light follows the pointer across the dock and the icon under it. Each
-       icon's name shows beside it on hover and on keyboard focus.
+       nears them (half as big again under it, falling off over 150px) and
+       the dock widens with them, so none sticks out of it; a soft light
+       follows the pointer across the dock and the icon under it. Each icon's
+       name shows beside it on hover and on keyboard focus. It takes the
+       page's colours (the theme's surface, like the portal's cards), not a
+       navigation colour of its own.
 
        On a phone or a touch screen there is no hover to name an icon, so the
        same links are a labelled Menu at the bottom right, beside the language
        switch, opening upward. -->
   <template v-if="shown">
     <div ref="rail" class="dock-rail" data-dock>
-      <div ref="panel" class="dock-panel nav-chrome" :class="{ 'dock-panel--scroll': cramped }" :style="panelStyle"
+      <div ref="panel" class="dock-panel" :class="{ 'dock-panel--scroll': cramped }" :style="panelStyle"
         @pointermove="onMove" @pointerleave="onLeave" @focusin="onFocusIn" @focusout="onFocusOut">
         <nav :aria-label="t('nav.label')" class="dock-stack">
           <template v-for="(g, gi) in groups" :key="g.key">
@@ -56,7 +59,7 @@
     <Transition name="dock-menu" :duration="{ enter: 460, leave: 180 }">
       <div v-if="open" class="dock-menu">
         <div class="dock-scrim" aria-hidden="true" @click="open = false"></div>
-        <div id="portal-menu" ref="menuPanel" class="dock-sheet nav-chrome" :style="{ '--n': rowCount }">
+        <div id="portal-menu" ref="menuPanel" class="dock-sheet" :style="{ '--n': rowCount }">
           <nav :aria-label="t('nav.label')">
             <template v-for="(g, gi) in groups" :key="g.key">
               <p v-if="g.key === 'admin'" class="dock-sheet-heading" :style="{ '--i': rowIndex[g.items[0].key] }">{{ t('nav.admin') }}</p>
@@ -142,6 +145,7 @@ function refit() {
   cramped.value = restHeight({ items: itemCount.value, dividers: dividerCount.value, base: next.base }) > available
   sizes.clear()
   for (const item of items()) item.style.removeProperty('--size')
+  panel.value?.style.removeProperty('--dock-reach')
   kick()
 }
 
@@ -173,6 +177,7 @@ function frame(now) {
   const y = Number.isFinite(pointerY) ? pointerY : focused ? centreOf(focused) : Infinity
   const targets = list.map((el) => swell(y - centreOf(el), fit))
   let moving = false
+  let reach = 0
   list.forEach((el, i) => {
     const s = sizes.get(el) || { x: fit.base, v: 0 }
     const target = targets[i]
@@ -186,7 +191,10 @@ function frame(now) {
     if (Math.abs(s.x - target) < 0.05 && Math.abs(s.v) < 0.5) { s.x = target; s.v = 0 } else moving = true
     sizes.set(el, s)
     el.style.setProperty('--size', `${s.x.toFixed(2)}px`)
+    reach = Math.max(reach, s.x)
   })
+  // The dock is as wide as its largest icon, so a swollen icon stays inside.
+  panel.value?.style.setProperty('--dock-reach', `${Math.max(reach, fit.base).toFixed(2)}px`)
   if (moving) raf = requestAnimationFrame(frame)
   else { raf = 0; last = 0 }
 }
@@ -284,6 +292,10 @@ onBeforeUnmount(() => {
   .dock-menu-button, .dock-menu { display: none; }
 }
 
+/* Every colour below is one of the theme's page tokens (the same ones the
+   portal's cards and lists use), so the navigation is never a colour apart
+   from the page around it, in any theme. */
+
 /* ---- The dock ---- */
 .dock-rail {
   position: fixed;
@@ -298,31 +310,31 @@ onBeforeUnmount(() => {
 .dock-panel {
   pointer-events: auto;
   position: relative;
-  width: 60px;
+  /* As wide as the largest icon (--dock-reach, set as they swell), with the
+     same margin either side: 60px at rest. */
+  width: calc(var(--dock-reach, var(--dock-base)) + 2 * var(--dock-inset));
   max-height: calc(100% - 24px);
   display: flex;
   flex-direction: column;
   gap: var(--dock-gap);
-  /* Icons sit against the left and swell to the right, out of the dock and
-     over the page, as a bottom dock's swell upward. */
   padding: 10px 0 10px calc(var(--dock-inset) - 1px);
   border-radius: 22px;
-  background: var(--sidebar-bg);
-  border: 1px solid var(--sidebar-border);
-  box-shadow: 0 18px 40px -18px var(--shadow-color);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: 0 12px 32px -16px var(--shadow-color);
 }
 /* A screen too short even for the smallest icons: the dock scrolls. */
 .dock-panel--scroll { overflow-y: auto; scrollbar-width: none; }
-[data-scheme="dark"] .dock-panel { box-shadow: none; }
+/* On a dark page a shadow shows nothing: a firmer edge instead. */
+[data-scheme="dark"] .dock-panel { box-shadow: none; border-color: var(--border-strong); }
 
-/* The spotlight: a soft light under the pointer, in the navigation's own text
-   colour, so it lightens a dark dock and shades a light one. */
+/* The spotlight: a soft wash of the theme's primary under the pointer. */
 .dock-panel::before {
   content: '';
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: radial-gradient(150px circle at var(--sx, 50%) var(--sy, 50%), color-mix(in srgb, var(--text-on-sidebar) 13%, transparent), transparent 70%);
+  background: radial-gradient(150px circle at var(--sx, 50%) var(--sy, 50%), color-mix(in srgb, var(--primary) 9%, transparent), transparent 70%);
   opacity: var(--spot, 0);
   transition: opacity 0.35s ease;
   pointer-events: none;
@@ -333,7 +345,7 @@ onBeforeUnmount(() => {
   width: calc(var(--dock-base) * 0.7);
   height: 1px;
   margin-left: calc(var(--dock-base) * 0.15);
-  background: var(--sidebar-border);
+  background: var(--border);
   flex-shrink: 0;
 }
 
@@ -346,24 +358,24 @@ onBeforeUnmount(() => {
   width: var(--size, var(--dock-base));
   height: var(--size, var(--dock-base));
   border-radius: 9999px;
-  background: var(--sidebar-hover);
-  color: var(--icon-on-sidebar);
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
   transition: background-color 0.15s ease, color 0.15s ease;
 }
-.dock-item:hover { color: var(--icon-sidebar-active); }
-.dock-item[aria-current="page"] { background: var(--sidebar-active); color: var(--icon-sidebar-active); }
-.dock-item--danger:hover { color: var(--sidebar-danger); }
+.dock-item:hover { background: var(--surface-hover); color: var(--text-primary); }
+.dock-item[aria-current="page"] { background: var(--primary-soft); color: var(--text-link); }
+.dock-item--danger:hover { background: var(--error-soft); color: var(--error); }
 .dock-item:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 2px var(--sidebar-bg), 0 0 0 4px var(--icon-sidebar-active);
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--focus-ring);
 }
-/* The light again, brighter, on the icon under the pointer. */
+/* The light again, a little stronger, on the icon under the pointer. */
 .dock-item::before {
   content: '';
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: radial-gradient(circle at var(--cx, 50%) var(--cy, 50%), color-mix(in srgb, var(--text-on-sidebar) 24%, transparent), transparent 68%);
+  background: radial-gradient(circle at var(--cx, 50%) var(--cy, 50%), color-mix(in srgb, var(--primary) 14%, transparent), transparent 68%);
   opacity: 0;
   transition: opacity 0.2s ease;
   pointer-events: none;
@@ -383,22 +395,22 @@ onBeforeUnmount(() => {
   height: max(12px, 36%);
   transform: translateY(-50%);
   border-radius: 9999px;
-  background: var(--icon-sidebar-active);
+  background: var(--primary-ring);
 }
 .dock-dot { position: absolute; top: 10%; right: 10%; width: 8px; height: 8px; border-radius: 9999px; }
 
-/* The icon's name, beside it; it rides outward as the icon swells. */
+/* The icon's name, just outside the dock; it rides outward as the icon swells. */
 .dock-tip {
   position: absolute;
-  left: calc(100% + 12px);
+  left: calc(100% + var(--dock-inset) + 8px);
   top: 50%;
   display: flex;
   flex-direction: column;
   padding: 5px 9px;
   border-radius: 8px;
-  background: var(--sidebar-bg);
-  border: 1px solid var(--sidebar-border);
-  color: var(--text-on-sidebar);
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  color: var(--text-primary);
   font: 600 12px/1.35 var(--font-ui);
   text-align: left;
   white-space: nowrap;
@@ -408,7 +420,8 @@ onBeforeUnmount(() => {
   transition: opacity 0.15s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
   pointer-events: none;
 }
-.dock-tip-detail { font-weight: 400; color: var(--text-sidebar-muted); }
+[data-scheme="dark"] .dock-tip { box-shadow: none; border-color: var(--border-strong); }
+.dock-tip-detail { font-weight: 400; color: var(--text-secondary); }
 .dock-item:hover .dock-tip, .dock-item:focus-visible .dock-tip { opacity: 1; transform: translate(0, -50%); }
 
 /* ---- The phone Menu ---- */
@@ -422,7 +435,7 @@ onBeforeUnmount(() => {
 @media (min-width: 640px) {
   .dock-menu-button { right: 24px; bottom: calc(env(safe-area-inset-bottom) + 8px); height: 52px; }
 }
-.dock-scrim { position: fixed; inset: 0; z-index: 45; background: rgb(0 0 0 / 0.28); }
+.dock-scrim { position: fixed; inset: 0; z-index: 45; background: var(--scrim-soft); }
 .dock-sheet {
   position: fixed;
   z-index: 50;
@@ -433,19 +446,19 @@ onBeforeUnmount(() => {
   overflow-y: auto;
   padding: 8px;
   border-radius: 20px;
-  background: var(--sidebar-bg);
-  border: 1px solid var(--sidebar-border);
+  background: var(--surface);
+  border: 1px solid var(--border);
   box-shadow: 0 24px 48px -20px var(--shadow-color);
 }
 @media (min-width: 640px) { .dock-sheet { right: 24px; } }
-[data-scheme="dark"] .dock-sheet { box-shadow: none; }
-.dock-sheet-group { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--sidebar-border); }
+[data-scheme="dark"] .dock-sheet { box-shadow: none; border-color: var(--border-strong); }
+.dock-sheet-group { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border); }
 .dock-sheet-heading, .dock-sheet-email {
   padding: 8px 12px 4px;
   font: 600 11px/1.3 var(--font-ui);
-  color: var(--text-sidebar-muted);
+  color: var(--text-muted);
 }
-.dock-sheet-heading { margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--sidebar-border); text-transform: uppercase; letter-spacing: 0.06em; }
+.dock-sheet-heading { margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--border); text-transform: uppercase; letter-spacing: 0.06em; }
 .dock-sheet-heading + .dock-sheet-group { margin-top: 0; padding-top: 0; border-top: 0; }
 .dock-sheet-email { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
 .dock-row {
@@ -456,18 +469,17 @@ onBeforeUnmount(() => {
   min-height: 44px;
   padding: 0 12px;
   border-radius: 12px;
-  color: var(--text-on-sidebar);
+  color: var(--text-primary);
   font: 500 15px/1.2 var(--font-ui);
   text-align: left;
   transition: background-color 0.15s ease;
 }
-.dock-row:hover { background: var(--sidebar-hover); }
-.dock-row[aria-current="page"] { background: var(--sidebar-active); }
-.dock-row--danger { color: var(--sidebar-danger); }
-.dock-row:focus-visible { outline: 2px solid var(--icon-sidebar-active); outline-offset: -2px; }
-.dock-row-icon { width: 20px; justify-content: center; font-size: 15px; color: var(--icon-on-sidebar); }
-.dock-row--danger .dock-row-icon { color: inherit; }
-.dock-row[aria-current="page"] .dock-row-icon { color: var(--icon-sidebar-active); }
+.dock-row:hover { background: var(--surface-hover); }
+.dock-row[aria-current="page"] { background: var(--primary-soft); color: var(--text-link); }
+.dock-row--danger { color: var(--error); }
+.dock-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.dock-row-icon { width: 20px; justify-content: center; font-size: 15px; color: var(--text-secondary); }
+.dock-row--danger .dock-row-icon, .dock-row[aria-current="page"] .dock-row-icon { color: inherit; }
 
 /* Opening: the panel settles up into place while the rows rise in from the
    bottom, nearest the button first (the reference's stagger). */

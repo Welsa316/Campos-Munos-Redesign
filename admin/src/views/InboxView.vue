@@ -9,7 +9,7 @@
          portal's navigation, Password and Sign Out are the dock
          (components/portal/PortalDock.vue), so this bar takes the page's
          colours. -->
-    <header class="h-16 flex-shrink-0 bg-white border-b border-gray-200 flex items-center px-4 sm:px-6 gap-3 z-10">
+    <header class="h-16 flex-shrink-0 bg-brand-surface border-b border-gray-200 flex items-center px-4 sm:px-6 gap-3 z-10">
       <div class="flex items-center gap-3 sm:gap-4 min-w-0">
         <img :src="LOGO_SRC" alt="Campos Muños Law" class="logo-on-page hidden sm:block h-9 flex-shrink-0" />
         <div class="w-px h-8 bg-gray-200 hidden sm:block" aria-hidden="true"></div>
@@ -17,7 +17,7 @@
              shown from 1280px. -->
         <h1 class="font-heading text-lg text-brand-navy tracking-tight sr-only xl:not-sr-only whitespace-nowrap">{{ t('inbox.heading') }}</h1>
         <!-- Contacts is the book of website leads: for accounts that read them. -->
-        <div v-if="can('crm.view')" class="hidden md:flex bg-brand-surface rounded-lg p-0.5 xl:ml-1" role="group" :aria-label="t('inbox.show')">
+        <div v-if="can('crm.view')" class="hidden md:flex bg-gray-100 ring-1 ring-gray-200 rounded-lg p-0.5 xl:ml-1" role="group" :aria-label="t('inbox.show')">
           <button
             type="button"
             @click="changeView('inbox')"
@@ -101,8 +101,8 @@
 
     <!-- Phones: the Inbox/Contacts switch on its own row, full width, with
          the unread count inside Inbox. -->
-    <div v-if="can('crm.view')" class="md:hidden flex-shrink-0 bg-white border-b border-gray-200 px-4 py-2">
-      <div class="flex bg-brand-surface rounded-lg p-0.5" role="group" :aria-label="t('inbox.show')">
+    <div v-if="can('crm.view')" class="md:hidden flex-shrink-0 bg-brand-surface border-b border-gray-200 px-4 py-2">
+      <div class="flex bg-gray-100 ring-1 ring-gray-200 rounded-lg p-0.5" role="group" :aria-label="t('inbox.show')">
         <button
           type="button"
           @click="changeView('inbox')"
