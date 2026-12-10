@@ -14,6 +14,7 @@ import { startReminderScheduler } from './billing/scheduler.js'
 import { sweepPendingReplies } from './whatsapp/inbox.js'
 import { copyMediaSoon, purgeUnsentUploads } from './whatsapp/media.js'
 import { syncSmsMessages, sweepPendingTexts, smsInboxEnabled, SYNC_EVERY_MS } from './sms/inbox.js'
+import { copySmsMedia } from './sms/media.js'
 import logger from './logger.js'
 import { emailConfigProblems } from './utils/emailConfig.js'
 import { pushConfig } from './push/config.js'
@@ -168,7 +169,12 @@ if (smsInboxEnabled(process.env)) {
     reading = true
     try {
       const rc = loadRingCentralConfig(process.env)
-      if (rc.configured) await syncSmsMessages(getPool(), createRingCentralSms(getPool(), rc, { env: process.env }), { log: logger })
+      if (rc.configured) {
+        const sms = createRingCentralSms(getPool(), rc, { env: process.env })
+        await syncSmsMessages(getPool(), sms, { log: logger })
+        // Pictures that came with texts: copied after the texts themselves.
+        await copySmsMedia(getPool(), sms, { log: logger }).catch((err) => logger.warn({ err: { name: err?.name, code: err?.code } }, 'Copying text attachments failed'))
+      }
       const n = await sweepPendingTexts(getPool())
       if (n) logger.warn({ texts: n }, 'Texts left pending were marked unknown')
     } catch (err) {

@@ -99,11 +99,11 @@ const EXT_BY_TYPE = {
 }
 
 /** The name a download gets when the sender gave none (a photo, a voice note). */
-export function downloadName(row) {
+export function downloadName(row, source = 'whatsapp') {
   const given = cleanFilename(row.filename)
   if (given) return given
   const ext = EXT_BY_TYPE[baseType(row.mime_type)]
-  return `whatsapp-${row.kind}-${row.id}${ext ? `.${ext}` : ''}`
+  return `${source}-${row.kind}-${row.id}${ext ? `.${ext}` : ''}`
 }
 
 // --- What a client sent ----------------------------------------------------------

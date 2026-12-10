@@ -19,6 +19,12 @@
 //   inbound  GET  /restapi/v1.0/account/~/extension/~/message-store
 //            ?messageType=SMS&direction=Inbound&dateFrom=…   (ReadMessages)
 //            `subject` carries the text.
+//   files    the same record's attachments[]: { id, type, contentType,
+//            fileName }. type 'Text' is the words; a picture or a file
+//            (MMS) is 'MmsAttachment'. Its bytes:
+//            GET  …/message-store/{messageId}/content/{attachmentId}
+//            (ReadMessages). The address is built from the two ids, never
+//            taken from the record, so the token only goes to RingCentral.
 //
 // Having RingOut does not mean texts can be sent: the app needs the SMS
 // permission, the signed-in extension needs a number with SmsSender, and in
@@ -167,6 +173,105 @@ export async function sendSms(db, config, { from, to, text }, { deps = {}, now =
   }
 }
 
+/**
+ * The pictures and files of a message record, as the inbox keeps them:
+ * [{ id, kind, mime, filename }]. Leaves out the words ('Text') and an MMS
+ * layout file (SMIL), which is not something a person sent.
+ */
+export function mediaAttachments(record) {
+  const out = []
+  for (const a of Array.isArray(record?.attachments) ? record.attachments : []) {
+    if (!a || a.type === 'Text' || a.id == null || !/^\d{1,25}$/.test(String(a.id))) continue
+    const mime = typeof a.contentType === 'string' ? a.contentType.split(';')[0].trim().toLowerCase().slice(0, 120) : ''
+    if (mime === 'application/smil' || mime === 'application/smil+xml') continue
+    const kind = /^image\//.test(mime) ? 'image' : /^audio\//.test(mime) ? 'audio' : /^video\//.test(mime) ? 'video' : 'document'
+    out.push({ id: String(a.id), kind, mime: mime || null, filename: typeof a.fileName === 'string' && a.fileName.trim() ? a.fileName.trim().slice(0, 200) : null })
+  }
+  return out
+}
+
+// A 429 on any request puts the whole rate group in a penalty: sending waits too.
+async function noteRateLimit(db, err, now) {
+  if (err instanceof RingCentralApiError && err.status === 429) {
+    const wait = err.retryAfterMs ?? DEFAULT_RETRY_AFTER_MS
+    await writeState(db, { backoffUntil: new Date(now.getTime() + wait).toISOString() }).catch(() => {})
+    return true
+  }
+  return false
+}
+
+/**
+ * One message's pictures and files: { ok: true, attachments } |
+ * { ok: false, gone, rateLimited, code }. Never throws.
+ */
+export async function smsMessageAttachments(db, config, messageId, { deps = {}, now = new Date() } = {}) {
+  if (!/^\d{1,25}$/.test(String(messageId))) return { ok: false, gone: true, code: 'bad_id' }
+  try {
+    const token = await tokenFor(db, config, deps)
+    const res = await rcGet(config, token, `${STORE_PATH}/${messageId}`, {}, deps)
+    return { ok: true, attachments: mediaAttachments(res) }
+  } catch (err) {
+    const rateLimited = await noteRateLimit(db, err, now)
+    return { ok: false, gone: err?.status === 404, rateLimited, code: err?.code || 'error' }
+  }
+}
+
+/**
+ * The bytes of one attachment: { ok: true, bytes, mimeType } |
+ * { ok: false, gone, tooLarge, byteSize, rateLimited, error: { code } }.
+ * Never throws. Stops reading past maxBytes.
+ */
+export async function downloadSmsAttachment(db, config, messageId, attachmentId, { maxBytes, deps = {}, now = new Date() } = {}) {
+  if (!/^\d{1,25}$/.test(String(messageId)) || !/^\d{1,25}$/.test(String(attachmentId))) return { ok: false, gone: true, error: { code: 'bad_id' } }
+  let token
+  try { token = await tokenFor(db, config, deps) } catch (err) { return { ok: false, error: { code: err?.code || 'token_error' } } }
+  const fetchImpl = deps.fetchImpl || globalThis.fetch
+  const url = `${config.serverUrl}${STORE_PATH}/${messageId}/content/${attachmentId}`
+  let res
+  try {
+    const signal = typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(60_000) : undefined
+    res = await fetchImpl(url, { method: 'GET', headers: { Authorization: `Bearer ${token}` }, signal })
+  } catch {
+    return { ok: false, error: { code: 'network_error' } }
+  }
+  if (res.status === 429) {
+    const secs = Number(res.headers?.get?.('retry-after'))
+    await noteRateLimit(db, new RingCentralApiError('CMN-301', { status: 429, retryAfterMs: Number.isFinite(secs) && secs >= 0 ? secs * 1000 : null }), now)
+    return { ok: false, rateLimited: true, error: { code: 'rate_limited' } }
+  }
+  if (res.status === 404) return { ok: false, gone: true, error: { code: 'http_404' } }
+  if (res.status < 200 || res.status >= 300) return { ok: false, error: { code: `http_${res.status}` } }
+  const declared = Number(res.headers?.get?.('content-length'))
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    res.body?.cancel?.().catch?.(() => {})
+    return { ok: false, tooLarge: true, byteSize: declared, error: { code: 'too_large' } }
+  }
+  // Read in pieces so a file that lied about its size still stops at the limit.
+  const chunks = []
+  let total = 0
+  try {
+    if (res.body?.getReader) {
+      const reader = res.body.getReader()
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) break
+        total += value.byteLength
+        if (total > maxBytes) { reader.cancel().catch(() => {}); return { ok: false, tooLarge: true, byteSize: total, error: { code: 'too_large' } } }
+        chunks.push(Buffer.from(value))
+      }
+    } else {
+      const buf = Buffer.from(await res.arrayBuffer())
+      if (buf.length > maxBytes) return { ok: false, tooLarge: true, byteSize: buf.length, error: { code: 'too_large' } }
+      chunks.push(buf)
+      total = buf.length
+    }
+  } catch {
+    return { ok: false, error: { code: 'read_error' } }
+  }
+  const type = res.headers?.get?.('content-type')
+  return { ok: true, bytes: Buffer.concat(chunks, total), mimeType: typeof type === 'string' ? type.split(';')[0].trim().toLowerCase() : null }
+}
+
 const safeDeliveryCode = (v) => (typeof v === 'string' && /^SMS-[A-Z]{2,4}-\d{2,4}$/.test(v) ? v : null)
 
 /** What a delivery error means for the address: 'opt_out', 'invalid', or null. */
@@ -222,7 +327,7 @@ export const ALL_MAX_PAGES = 100
  * Every one-to-one text to or from this extension since `dateFrom`, both
  * directions, oldest first, for the staff inbox (server/sms/inbox.js):
  * [{ id, direction: 'in' | 'out', otherKey, otherNumber, text, at, status,
- *    errorCode, hasAttachment }]. Outgoing ones include texts staff sent
+ *    errorCode, hasAttachment, attachments }]. Outgoing ones include texts staff sent
  * from RingCentral's own app. A text to several people at once is left out:
  * it is not a conversation with any one of them. `truncated` on the array
  * says the page limit was reached before the end.
@@ -248,8 +353,9 @@ export async function listSmsMessages(db, config, { dateFrom, deps = {}, maxPage
         text: typeof m.subject === 'string' ? m.subject : '', at,
         status: m.messageStatus || m.to?.[0]?.messageStatus || null,
         errorCode: safeDeliveryCode(m.deliveryErrorCode),
-        // A picture or a file came with it (MMS). The portal shows that one did; it stays in RingCentral.
+        // A picture or a file came with it (MMS): server/sms/media.js copies it.
         hasAttachment: Array.isArray(m.attachments) && m.attachments.some((a) => a?.type && a.type !== 'Text'),
+        attachments: mediaAttachments(m),
       })
     }
     const pages = Number(res.paging?.totalPages) || 1
@@ -271,6 +377,9 @@ export function createRingCentralSms(db, config, { env = process.env, deps = {} 
     inbound: (opts) => listInboundSms(db, config, { ...opts, deps }),
     // Both directions, with their words, for the staff inbox.
     messages: (opts) => listSmsMessages(db, config, { ...opts, deps }),
+    // A text's pictures and files (server/sms/media.js).
+    attachments: (messageId, opts = {}) => smsMessageAttachments(db, config, messageId, { deps, ...opts }),
+    download: (messageId, attachmentId, opts = {}) => downloadSmsAttachment(db, config, messageId, attachmentId, { deps, ...opts }),
   }
 }
 

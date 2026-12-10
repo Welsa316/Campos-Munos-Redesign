@@ -1,6 +1,6 @@
 // /api/sms — text conversations in the staff inbox (server/sms/inbox.js).
 //
-// Reading needs sms.view; sending sms.send; assigning, notes, closing and
+// Reading (and a text's pictures) needs sms.view; sending sms.send; assigning, notes, closing and
 // saved names sms.manage. The list staff work from is the one inbox
 // (/api/inbox); these are a conversation's own routes.
 import { Router } from 'express'
@@ -15,6 +15,7 @@ import {
   getSmsConversation, sendSmsReply, addNote, assign, setStatus, setSavedName, listAssignees, openForLead, syncStatus,
   smsInboxEnabled, smsSendingEnabled, SmsError,
 } from '../sms/inbox.js'
+import { loadSmsMedia, SmsMediaError } from '../sms/media.js'
 
 const idParam = param('id').isInt({ min: 1, max: 2147483647 }).withMessage('Invalid id')
 
@@ -30,7 +31,7 @@ export function createSmsRouter({ db = null, env = process.env, sms = undefined,
   }
   const wrap = (fn) => async (req, res) => {
     try { await fn(req, res) } catch (err) {
-      if (err instanceof SmsError) return res.status(err.status).json({ error: err.message, code: err.code })
+      if (err instanceof SmsError || err instanceof SmsMediaError) return res.status(err.status).json({ error: err.message, code: err.code })
       req.log?.error({ err }, 'SMS inbox route error')
       res.status(500).json({ error: 'Internal server error' })
     }
@@ -48,6 +49,18 @@ export function createSmsRouter({ db = null, env = process.env, sms = undefined,
 
   router.get('/conversations/:id', need('sms.view'), idParam, validate, wrap(async (req, res) => {
     res.json(await getSmsConversation(pool(), Number(req.params.id), { env, sms: provider(), now: now() }))
+  }))
+
+  // A picture or file that came with a text, as bytes. Only while the text
+  // is in the portal and the number is not hidden. Anything that is not a
+  // known picture, sound, video or PDF is served as a download.
+  router.get('/media/:id', need('sms.view'), idParam, validate, wrap(async (req, res) => {
+    const file = await loadSmsMedia(pool(), Number(req.params.id))
+    res.setHeader('Content-Type', file.type)
+    res.setHeader('Content-Disposition', `${file.inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(file.filename)}`)
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader('Cache-Control', 'private, no-store')
+    res.end(file.bytes)
   }))
 
   // { leadId }: the conversation for a website lead's number, made if the
