@@ -40,10 +40,10 @@ const EXT_BY_TYPE = {
 }
 
 /** The name a saved copy gets: the sender's, or one made from what it is. */
-export function fileNameFor(media) {
+export function fileNameFor(media, source = 'whatsapp') {
   if (media.filename) return media.filename
   const ext = EXT_BY_TYPE[media.mime]
-  return `whatsapp-${media.kind}-${media.id}${ext ? `.${ext}` : ''}`
+  return `${source === 'sms' ? 'text' : 'whatsapp'}-${media.kind}-${media.id}${ext ? `.${ext}` : ''}`
 }
 
 // Search: the same folding the server uses, so what is marked in a result

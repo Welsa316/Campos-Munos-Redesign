@@ -29,6 +29,7 @@ import { displayName, accountsWith } from '../auth/account.js'
 import { hiddenSql } from '../whatsapp/hiddenSql.js'
 import { foldText, waiting } from '../whatsapp/inbox.js'
 import { saveContactName, savedNameSql, cleanName, MAX_SAVED_NAME_LENGTH as NAME_MAX } from '../contacts/names.js'
+import { recordAttachments, mediaFor, unlistedState } from './media.js'
 
 export const HISTORY_DAYS = 90
 export const SYNC_EVERY_MS = 30 * 1000
@@ -94,8 +95,10 @@ export async function syncSmsMessages(db, sms, { now = new Date(), log = null } 
     const kind = m.direction === 'in' ? classifyInbound(m.text) : 'reply'
     const status = m.direction === 'in' ? 'received' : (OUT_STATUS[m.status] || 'sent')
     // Already here: only a sent text's delivery can have moved on.
-    const known = (await db.query('SELECT id, status FROM sms_messages WHERE rc_message_id = $1', [m.id])).rows[0]
+    const known = (await db.query('SELECT id, status, has_attachment, attachments_read_at FROM sms_messages WHERE rc_message_id = $1', [m.id])).rows[0]
     if (known) {
+      // Read before its pictures were kept: the listing names them now.
+      if (known.has_attachment && !known.attachments_read_at && Array.isArray(m.attachments)) await recordAttachments(db, known.id, m.attachments)
       if (m.direction === 'out' && known.status !== status && known.status !== 'failed') {
         await db.query('UPDATE sms_messages SET status = $2, error_code = $3, updated_at = NOW() WHERE id = $1', [known.id, status, m.errorCode])
         out.updated++
@@ -135,6 +138,7 @@ export async function syncSmsMessages(db, sms, { now = new Date(), log = null } 
     )
     if (!ins.rowCount) continue
     out.new++
+    if (m.hasAttachment && Array.isArray(m.attachments)) await recordAttachments(db, ins.rows[0].id, m.attachments)
     if (kind === 'opt_in' && (!first || recent)) await unsuppress(db, { channel: 'sms', address: m.otherKey, onlyReason: 'opt_out' })
     // They wrote again: a closed conversation is open again. (Not while the
     // history is first read: nothing is closed yet. After that a text that
@@ -342,7 +346,8 @@ export async function getSmsConversation(db, id, { env = process.env, sms = null
   const c = await loadConversation(db, id)
   const [messages, notes, known, assignee] = await Promise.all([
     db.query(
-      `SELECT m.id, m.direction, m.body, m.has_attachment, m.kind, m.status, m.error_code, m.at, m.sent_by, ${NAME_SQL('u')} AS by_name,
+      `SELECT m.id, m.direction, m.body, m.has_attachment, m.attachments_read_at, m.attachment_tries, m.rc_message_id,
+              m.kind, m.status, m.error_code, m.at, m.sent_by, ${NAME_SQL('u')} AS by_name,
               EXISTS (SELECT 1 FROM automation_messages am WHERE am.channel = 'sms' AND am.provider_id = m.rc_message_id) AS automatic
          FROM sms_messages m LEFT JOIN admin_users u ON u.id = m.sent_by
         WHERE m.conversation_id = $1 ORDER BY m.at, m.id`, [id]
@@ -355,6 +360,7 @@ export async function getSmsConversation(db, id, { env = process.env, sms = null
     c.assigned_to ? db.query(`SELECT id, ${NAME_SQL('u')} AS name FROM admin_users u WHERE id = $1`, [c.assigned_to]) : null,
   ])
   const k = known.get(c.phone_key)
+  const media = await mediaFor(db, messages.rows.filter((m) => m.has_attachment).map((m) => m.id))
   const blocker = await smsBlocker(db, c, { env, sms, now })
   return {
     id: Number(c.id), phone: c.number, status: c.status,
@@ -362,6 +368,10 @@ export async function getSmsConversation(db, id, { env = process.env, sms = null
     assignee: assignee?.rows[0] || null,
     messages: messages.rows.map((m) => ({
       key: `sms-${m.id}`, direction: m.direction, at: m.at, body: m.body || null, attachment: m.has_attachment,
+      // The pictures and files themselves (GET /api/sms/media/:id), and, while
+      // there are none yet, whether they are on the way or not available.
+      media: media.get(String(m.id)) || [],
+      attachmentState: media.has(String(m.id)) ? null : unlistedState(m, now),
       // Who sent an outgoing text: a person here, an automation, or someone in RingCentral's own app.
       by: m.direction === 'out' ? (m.by_name || null) : null,
       origin: m.direction === 'in' ? 'client' : m.sent_by ? 'portal' : m.automatic ? 'automatic' : 'ringcentral',

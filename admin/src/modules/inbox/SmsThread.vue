@@ -76,8 +76,13 @@
               <div :class="m.direction === 'in' ? 'st-in' : 'st-out'" class="st-bubble">
                 <p v-if="m.origin === 'automatic' || m.origin === 'ringcentral'" class="st-origin">{{ t(`origin.${m.origin}`) }}</p>
                 <p v-if="m.body" class="text-gray-800 text-sm font-ui leading-relaxed whitespace-pre-wrap break-words">{{ m.body }}</p>
-                <p v-if="m.attachment" class="flex items-start gap-2 text-xs font-ui text-gray-700" :class="m.body ? 'mt-1.5' : ''">
-                  <FaIcon name="image" class="mt-0.5 text-[11px] text-gray-500" /><span>{{ t('attachment') }}</span>
+                <!-- Pictures and files that came with the text (MMS), copied from RingCentral. -->
+                <div v-if="m.media?.length" class="flex flex-col gap-2" :class="m.body ? 'mt-2' : ''">
+                  <MessageMedia v-for="f in m.media" :key="f.id" :media="f" source="sms" />
+                </div>
+                <p v-else-if="m.attachmentState" class="flex items-start gap-2 text-xs font-ui text-gray-700" :class="m.body ? 'mt-1.5' : ''">
+                  <FaIcon :name="m.attachmentState === 'pending' ? 'clock' : 'circle-exclamation'" class="mt-0.5 text-[11px] text-gray-500" />
+                  <span>{{ t(m.attachmentState === 'pending' ? 'attachment_pending' : 'attachment_gone') }}</span>
                 </p>
               </div>
               <p :class="m.direction === 'out' ? 'justify-end mr-1' : 'ml-1'" class="flex flex-wrap items-center gap-x-1 text-[11px] text-gray-500 font-ui mt-1 tabular-nums">
@@ -150,6 +155,7 @@ import { useApi } from '../../composables/useApi.js'
 import { useVisiblePoll } from '../../composables/useVisiblePoll.js'
 import FaIcon from '../../components/FaIcon.vue'
 import EmojiPicker from '../../components/EmojiPicker.vue'
+import MessageMedia from '../whatsapp/MessageMedia.vue'
 import { formatPhone } from '../../utils/phone.js'
 import { toDate, isComposing } from '../../utils/text.js'
 import { toast } from '../../composables/useToast.js'

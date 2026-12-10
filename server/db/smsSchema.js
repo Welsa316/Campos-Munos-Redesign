@@ -65,6 +65,37 @@ export async function applySmsSchema(client) {
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );
   CREATE INDEX IF NOT EXISTS idx_sms_conversation_notes_conv ON sms_conversation_notes(conversation_id, created_at);
+
+  -- Pictures and files that came with a text (MMS), copied from RingCentral
+  -- (server/sms/media.js). attachments_read_at: when the text's list of
+  -- attachments was recorded here (set at once for a text read with its
+  -- list; texts read before December 2026 have it looked up one by one).
+  ALTER TABLE sms_messages ADD COLUMN IF NOT EXISTS attachments_read_at TIMESTAMPTZ;
+  ALTER TABLE sms_messages ADD COLUMN IF NOT EXISTS attachment_tries SMALLINT NOT NULL DEFAULT 0;
+  ALTER TABLE sms_messages ADD COLUMN IF NOT EXISTS attachment_tried_at TIMESTAMPTZ;
+  CREATE INDEX IF NOT EXISTS idx_sms_messages_attachments_unread ON sms_messages(id) WHERE has_attachment AND attachments_read_at IS NULL;
+
+  -- One row per picture or file. Deleting the text deletes its files.
+  -- status: pending (not copied yet), stored, failed (RingCentral no longer
+  -- has it, or five tries failed), too_large.
+  CREATE TABLE IF NOT EXISTS sms_media (
+    id BIGSERIAL PRIMARY KEY,
+    message_id BIGINT NOT NULL REFERENCES sms_messages(id) ON DELETE CASCADE,
+    rc_attachment_id TEXT NOT NULL CHECK (rc_attachment_id ~ '^[0-9]{1,25}$'),
+    kind VARCHAR(10) NOT NULL CHECK (kind IN ('image', 'audio', 'video', 'document')),
+    mime_type TEXT,
+    filename TEXT,
+    byte_size INTEGER,
+    bytes BYTEA,
+    status VARCHAR(10) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'stored', 'failed', 'too_large')),
+    attempts SMALLINT NOT NULL DEFAULT 0,
+    last_error TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (message_id, rc_attachment_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_sms_media_message ON sms_media(message_id);
+  CREATE INDEX IF NOT EXISTS idx_sms_media_pending ON sms_media(status) WHERE status = 'pending';
   `)
 }
 

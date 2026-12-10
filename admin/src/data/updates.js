@@ -23,6 +23,21 @@ export const SECTIONS = {
 
 export const UPDATES = [
   {
+    id: 'text-pictures',
+    at: '2026-12-10T09:20:00Z',
+    section: 'messages',
+    any: ['sms.view'],
+    title: 'Pictures sent by text now show in the Inbox',
+    summary: 'When someone texts the firm a picture or a file, it now shows in their text conversation, the same way WhatsApp photos do. You no longer need to open RingCentral to see it.',
+    points: [
+      'Photos show in the conversation. Press one to see it full size, or to download it.',
+      'Other files (a PDF, for example) show as a file you can download.',
+      'A picture can take up to a minute to appear after the text. Until then the conversation says it is on its way.',
+      'Pictures sent before today are brought in too, as long as RingCentral still has them.',
+      'If a file is too large, or RingCentral no longer has it, the conversation says so. Ask the person to send it again, or by email.',
+    ],
+  },
+  {
     id: 'chat-photos-and-saved-names',
     at: '2026-12-10T07:45:00Z',
     section: 'messages',

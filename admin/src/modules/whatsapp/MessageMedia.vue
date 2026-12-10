@@ -86,6 +86,8 @@ import { mediaUrl, saveAs, fileNameFor, formatBytes } from './files.js'
 const props = defineProps({
   // { id, kind, status, mime, filename, size, voice } as the API gives it.
   media: { type: Object, required: true },
+  // 'whatsapp', or 'sms' for a picture that came with a text (RingCentral).
+  source: { type: String, default: 'whatsapp' },
 })
 const { t, locale } = useT(WHATSAPP)
 
@@ -108,9 +110,10 @@ const sizeText = computed(() => (props.media.size == null ? '' : formatBytes(pro
 const typeText = computed(() => (/\.([A-Za-z0-9]{1,5})$/.exec(props.media.filename || '')?.[1] || '').toUpperCase())
 const kindWord = computed(() => t(`kind.${props.media.kind === 'audio' && props.media.voice ? 'voice' : props.media.kind}`))
 const notHere = computed(() => {
-  if (props.media.status === 'pending') return t('media.pending', { kind: kindWord.value })
   if (props.media.status === 'too_large') return t('media.too_large', { kind: kindWord.value, size: sizeText.value })
-  return t('media.gone', { kind: kindWord.value })
+  const from = props.source === 'sms' ? '_text' : ''
+  if (props.media.status === 'pending') return t(`media.pending${from}`, { kind: kindWord.value })
+  return t(`media.gone${from}`, { kind: kindWord.value })
 })
 
 async function load() {
@@ -118,7 +121,7 @@ async function load() {
   loading.value = true
   failed.value = false
   try {
-    url.value = await mediaUrl(props.media.id)
+    url.value = await mediaUrl(props.media.id, props.source)
   } catch {
     failed.value = true
   } finally {
@@ -129,7 +132,7 @@ async function load() {
 
 async function download() {
   const href = await load()
-  if (href) saveAs(href, fileNameFor(props.media))
+  if (href) saveAs(href, fileNameFor(props.media, props.source))
 }
 
 async function playVideo() {

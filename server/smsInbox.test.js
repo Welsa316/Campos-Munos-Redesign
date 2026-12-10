@@ -27,8 +27,24 @@ const minutesAgo = (m) => new Date(clock.t.getTime() - m * 60000)
 const daysAgo = (d) => minutesAgo(d * 24 * 60)
 
 // RingCentral's message store, and what the portal asked it to send.
-const rc = { store: [], sent: [], seq: 1000, capability: { available: true, sender: '+15049106508' }, backoff: null, nextSend: null }
+const rc = { store: [], sent: [], seq: 1000, capability: { available: true, sender: '+15049106508' }, backoff: null, nextSend: null,
+  // Pictures and files: what each text's record lists, and the bytes behind each.
+  lists: new Map(), files: new Map(), asked: [] }
 const sms = {
+  attachments: async (messageId) => {
+    rc.asked.push(['list', messageId])
+    if (rc.backoff) return { ok: false, rateLimited: true }
+    const list = rc.lists.get(String(messageId))
+    return list ? { ok: true, attachments: list } : { ok: false, gone: true }
+  },
+  download: async (messageId, attachmentId, { maxBytes }) => {
+    rc.asked.push(['file', messageId, attachmentId])
+    if (rc.backoff) return { ok: false, rateLimited: true, error: { code: 'rate_limited' } }
+    const f = rc.files.get(`${messageId}/${attachmentId}`)
+    if (!f) return { ok: false, gone: true, error: { code: 'http_404' } }
+    if (f.bytes.length > maxBytes) return { ok: false, tooLarge: true, byteSize: f.bytes.length, error: { code: 'too_large' } }
+    return { ok: true, bytes: f.bytes, mimeType: f.type }
+  },
   messages: async ({ dateFrom }) => Object.assign(rc.store.filter((m) => m.at >= dateFrom).sort((a, b) => a.at - b.at), { truncated: false }),
   capability: async () => rc.capability,
   backoffUntil: async () => rc.backoff,
@@ -624,6 +640,127 @@ test('a chat marked read stops waiting until the person writes again', { skip: S
   assert.equal(await waitingRow('whatsapp', waId), true)
 })
 
+// --- pictures that come with texts ---------------------------------------------------------
+
+const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from('synthetic photo')])
+const copyMedia = () => import('./sms/media.js').then((m) => m.copySmsMedia(db, sms, { now: new Date(clock.t) }))
+// A text with something attached, as RingCentral lists it (listed: false is a
+// text read before pictures were kept: only "it had one" is known).
+function withFiles(number, text, files, { listed = true, at = minutesAgo(2) } = {}) {
+  const m = stored('in', number, text, at, { hasAttachment: true })
+  const list = files.map((f, i) => ({ id: String(7000 + rc.seq * 10 + i), kind: f.kind || 'image', mime: f.type, filename: f.filename ?? null }))
+  if (listed) m.attachments = list
+  rc.lists.set(m.id, list)
+  list.forEach((a, i) => { if (files[i].bytes) rc.files.set(`${m.id}/${a.id}`, { bytes: files[i].bytes, type: files[i].type }) })
+  return m
+}
+async function fetchFile(id, cookie = cookies.front) {
+  const res = await fetch(`${base}/api/sms/media/${id}`, { headers: { Cookie: cookie } })
+  return { status: res.status, type: res.headers.get('content-type'), disposition: res.headers.get('content-disposition'), nosniff: res.headers.get('x-content-type-options'), bytes: Buffer.from(await res.arrayBuffer()) }
+}
+const lastMessage = async (number) => (await thread(number)).messages.at(-1)
+
+test('a picture that comes with a text is copied once and shown in the thread to those who read texts', { skip: SKIP }, async () => {
+  const num = '+15045550180'
+  const m = withFiles(num, 'mira la carta', [{ type: 'image/jpeg', bytes: JPEG }, { type: 'text/html', kind: 'document', filename: 'carta.html', bytes: Buffer.from('<script>alert(1)</script>') }])
+  tick()
+  await sync()
+  let msg = await lastMessage(num)
+  assert.equal(msg.body, 'mira la carta')
+  assert.deepEqual(msg.media.map((f) => [f.kind, f.status]), [['image', 'pending'], ['document', 'pending']], 'listed with the text, waiting to be copied')
+
+  await copyMedia()
+  msg = await lastMessage(num)
+  assert.deepEqual(msg.media.map((f) => [f.kind, f.status, f.mime]), [['image', 'stored', 'image/jpeg'], ['document', 'stored', 'application/octet-stream']])
+  assert.equal(msg.attachmentState, null)
+
+  const photo = await fetchFile(msg.media[0].id)
+  assert.equal(photo.status, 200)
+  assert.ok(photo.bytes.equals(JPEG), 'the bytes RingCentral had')
+  assert.equal(photo.type, 'image/jpeg')
+  assert.match(photo.disposition, /^inline; filename\*=UTF-8''text-image-\d+\.jpg$/)
+  assert.equal(photo.nosniff, 'nosniff')
+  // A page a stranger sent never runs on the portal's address: it downloads.
+  const page = await fetchFile(msg.media[1].id)
+  assert.equal(page.type, 'application/octet-stream')
+  assert.match(page.disposition, /^attachment; filename\*=UTF-8''carta\.html$/)
+
+  assert.equal((await fetchFile(msg.media[0].id, cookies.notexts)).status, 403, 'not for an account without texts')
+  assert.equal((await fetchFile(msg.media[0].id, '')).status, 401)
+
+  // Copied once: the next runs and reads ask RingCentral for nothing more.
+  const before = rc.asked.length
+  tick(); await sync(); await copyMedia()
+  assert.equal(rc.asked.filter(([, id]) => id === m.id).length, 2, 'two files, each fetched once')
+  assert.equal(rc.asked.length, before)
+})
+
+test('a text read before pictures were kept has its list asked for, and what RingCentral no longer has says so', { skip: SKIP }, async () => {
+  const num = '+15045550181'
+  const old = withFiles(num, 'foto', [{ type: 'image/png', bytes: Buffer.from('png-bytes') }], { listed: false, at: minutesAgo(4) })
+  const lost = withFiles(num, '', [{ type: 'image/jpeg' }], { listed: false, at: minutesAgo(3) })
+  rc.lists.delete(lost.id) // its record is gone from RingCentral
+  const gone = withFiles(num, 'otra', [{ type: 'image/jpeg' }], { at: minutesAgo(2) }) // listed, but the file is gone
+  const huge = withFiles(num, 'video', [{ type: 'video/mp4', kind: 'video', bytes: Buffer.alloc(16 * 1024 * 1024 + 1) }], { at: minutesAgo(1) })
+  tick()
+  await sync()
+  let msgs = (await thread(num)).messages
+  assert.deepEqual(msgs.map((x) => [x.media.length, x.attachmentState]), [[0, 'pending'], [0, 'pending'], [1, null], [1, null]])
+
+  await copyMedia()
+  msgs = (await thread(num)).messages
+  const byBody = Object.fromEntries(msgs.map((x) => [x.body ?? '', x]))
+  assert.deepEqual(byBody.foto.media.map((f) => [f.status, f.mime]), [['stored', 'image/png']], 'listed late, then copied')
+  assert.equal(byBody[''].attachmentState, 'gone', 'RingCentral no longer has the text: not available')
+  assert.equal(byBody.otra.media[0].status, 'failed')
+  assert.equal(byBody.video.media[0].status, 'too_large')
+  assert.equal(rc.asked.filter(([what, id]) => what === 'list' && id === old.id).length, 1)
+
+  // Nothing more is asked about any of them.
+  const before = rc.asked.length
+  clock.t = new Date(clock.t.getTime() + 24 * 3600 * 1000)
+  await copyMedia()
+  assert.equal(rc.asked.length, before)
+  // A file RingCentral no longer has is not asked for again; a file too large is never re-fetched.
+  assert.equal(rc.asked.filter(([what, id]) => what === 'file' && id === gone.id).length, 1)
+  assert.equal(rc.asked.filter(([what, id]) => what === 'file' && id === huge.id).length, 1)
+})
+
+test('while RingCentral says to wait nothing is asked, and the wait costs no try', { skip: SKIP }, async () => {
+  const num = '+15045550182'
+  withFiles(num, 'espera', [{ type: 'image/jpeg', bytes: JPEG }])
+  tick()
+  await sync()
+  const before = rc.asked.length
+  rc.backoff = new Date(clock.t.getTime() + 60000)
+  await copyMedia()
+  assert.equal(rc.asked.length, before, 'not even asked')
+  rc.backoff = null
+  await copyMedia()
+  const msg = await lastMessage(num)
+  assert.equal(msg.media[0].status, 'stored')
+  const row = (await db.query('SELECT attempts FROM sms_media WHERE id = $1', [msg.media[0].id])).rows[0]
+  assert.equal(row.attempts, 1)
+})
+
+test('a hidden number’s pictures are not fetched, and stop being served once it is hidden', { skip: SKIP }, async () => {
+  const num = '+15045550183'
+  withFiles(num, 'uno', [{ type: 'image/jpeg', bytes: JPEG }])
+  tick()
+  await sync()
+  await copyMedia()
+  const shown = (await lastMessage(num)).media[0]
+  assert.equal((await fetchFile(shown.id)).status, 200)
+  // A second picture arrives, then the number is hidden before it is copied.
+  const later = withFiles(num, 'dos', [{ type: 'image/jpeg', bytes: JPEG }])
+  tick()
+  await sync()
+  await db.query(`INSERT INTO wa_hidden_numbers (wa_id) VALUES ('15045550183')`)
+  await copyMedia()
+  assert.equal(rc.asked.some(([what, id]) => what === 'file' && id === later.id), false, 'not fetched')
+  assert.equal((await fetchFile(shown.id)).status, 404, 'no longer served')
+})
+
 // --- RingCentral's side, without the network ---------------------------------------------
 
 test('texts are read from RingCentral one conversation at a time: a text to several people is left out', async () => {
@@ -658,4 +795,64 @@ test('texts are read from RingCentral one conversation at a time: a text to seve
   assert.deepEqual(asked.map((q) => [q.messageType, q.page, q.direction]), [['SMS', '1', undefined], ['SMS', '2', undefined]], 'both directions, every page')
   // Stopped at the page limit: it says so instead of looking complete.
   assert.equal((await listSmsMessages(null, config, { dateFrom: new Date(), deps: { getToken: async () => 't', fetchImpl }, maxPages: 1 })).truncated, true)
+})
+
+test('a text’s pictures are listed and fetched by id from RingCentral only, and a file past the limit is not kept', async () => {
+  const { mediaAttachments, downloadSmsAttachment, smsMessageAttachments } = await import('./integrations/ringcentral/sms.js')
+  assert.deepEqual(mediaAttachments({ attachments: [
+    { id: 11, type: 'Text', contentType: 'text/plain' },
+    { id: 12, type: 'MmsAttachment', contentType: 'application/smil' },
+    { id: 13, type: 'MmsAttachment', contentType: 'image/jpeg; name=a.jpg' },
+    { id: 14, type: 'MmsAttachment', contentType: 'audio/amr', fileName: ' voice.amr ' },
+    { id: 15, type: 'MmsAttachment', contentType: 'application/pdf', fileName: 'carta.pdf' },
+    { id: '../16', type: 'MmsAttachment', contentType: 'image/png' },
+  ] }), [
+    { id: '13', kind: 'image', mime: 'image/jpeg', filename: null },
+    { id: '14', kind: 'audio', mime: 'audio/amr', filename: 'voice.amr' },
+    { id: '15', kind: 'document', mime: 'application/pdf', filename: 'carta.pdf' },
+  ], 'the words, the layout file and a malformed id are left out')
+
+  const urls = []
+  const body = (bytes, type = 'image/jpeg', status = 200, extra = {}) => ({
+    status, ok: status < 300,
+    headers: { get: (h) => ({ 'content-type': type, ...extra })[h.toLowerCase()] ?? null },
+    arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length),
+    text: async () => JSON.stringify({ attachments: [{ id: 21, type: 'MmsAttachment', contentType: 'image/png', uri: 'https://elsewhere.example/steal' }] }),
+  })
+  let next = () => body(JPEG)
+  const fetchImpl = async (url, init) => { urls.push([url, init.headers.Authorization]); return next() }
+  const config = { configured: true, serverUrl: 'https://platform.ringcentral.com' }
+  const deps = { getToken: async () => 'tok', fetchImpl }
+
+  const ok = await downloadSmsAttachment(null, config, '555', '21', { maxBytes: 1000, deps })
+  assert.equal(ok.ok, true)
+  assert.ok(ok.bytes.equals(JPEG))
+  assert.equal(ok.mimeType, 'image/jpeg')
+  // The address is built from the ids; a record's own uri is never followed.
+  assert.deepEqual(urls.at(-1), ['https://platform.ringcentral.com/restapi/v1.0/account/~/extension/~/message-store/555/content/21', 'Bearer tok'])
+  const listed = await smsMessageAttachments(null, config, '555', { deps })
+  assert.deepEqual(listed.attachments, [{ id: '21', kind: 'image', mime: 'image/png', filename: null }])
+  assert.ok(urls.every(([u]) => u.startsWith('https://platform.ringcentral.com/restapi/')), 'the token goes nowhere else')
+
+  const asked = urls.length
+  assert.equal((await downloadSmsAttachment(null, config, '../me', '21', { maxBytes: 1000, deps })).ok, false)
+  assert.equal((await downloadSmsAttachment(null, config, '555', '21/../../x', { maxBytes: 1000, deps })).ok, false)
+  assert.equal(urls.length, asked, 'a bad id is refused before anything is asked')
+
+  const big = await downloadSmsAttachment(null, config, '555', '21', { maxBytes: 4, deps })
+  assert.deepEqual([big.ok, big.tooLarge, big.byteSize], [false, true, JPEG.length])
+  // As Node's fetch really answers: a stream, read in pieces, cut off past the limit.
+  const streamed = (bytes) => ({ ...body(bytes), body: new Blob([bytes]).stream(), arrayBuffer: undefined })
+  next = () => streamed(JPEG)
+  const piece = await downloadSmsAttachment(null, config, '555', '21', { maxBytes: 1000, deps })
+  assert.ok(piece.ok && piece.bytes.equals(JPEG), 'a stream is read whole')
+  next = () => streamed(Buffer.alloc(300 * 1024))
+  const cut = await downloadSmsAttachment(null, config, '555', '21', { maxBytes: 100 * 1024, deps })
+  assert.deepEqual([cut.ok, cut.tooLarge], [false, true], 'a file with no stated size stops at the limit')
+  next = () => body(Buffer.alloc(10), 'image/jpeg', 200, { 'content-length': '99999999' })
+  assert.equal((await downloadSmsAttachment(null, config, '555', '21', { maxBytes: 1000, deps })).tooLarge, true, 'a declared size past the limit is not read')
+  next = () => body(Buffer.alloc(0), 'application/json', 404)
+  assert.equal((await downloadSmsAttachment(null, config, '555', '21', { maxBytes: 1000, deps })).gone, true)
+  next = () => body(Buffer.alloc(0), 'application/json', 429, { 'retry-after': '30' })
+  assert.equal((await downloadSmsAttachment(null, config, '555', '21', { maxBytes: 1000, deps })).rateLimited, true)
 })

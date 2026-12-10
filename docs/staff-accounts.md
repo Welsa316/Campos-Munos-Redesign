@@ -479,7 +479,20 @@ unknown is shown as such, never retried automatically, and settled by the
 next read from RingCentral if the text did go out. A number kept out of the
 portal (below) is kept out of texts as well.
 
-Not there yet for texts: pictures and files, labels, forwarding, and
+**Pictures and files that come with a text (MMS)** are copied from
+RingCentral into the portal (`sms_media`, `server/sms/media.js`) within a
+minute of the text being read, and show in the thread the way WhatsApp
+photos do: photos inline (press one for full size), anything else as a
+download. A file is fetched by its ids from RingCentral's own address only,
+up to 16 MB; a larger one says so. One RingCentral no longer has (or five
+failed tries) says it could not be retrieved. Texts read before this have
+their list of attachments asked for one at a time, while RingCentral still
+keeps them (90 days). A rate limit from RingCentral pauses the copying and
+sending together. Files are served at `GET /api/sms/media/:id` to accounts
+with `sms.view`, only while the number is not hidden; anything that is not
+a known picture, sound, video or PDF is served as a download, never shown.
+
+Not there yet for texts: sending a picture, labels, forwarding, and
 deleting a conversation.
 
 ## The shared WhatsApp inbox
