@@ -171,20 +171,33 @@ export async function syncStatus(db, now = new Date()) {
 async function namesFor(db, keys) {
   const out = new Map()
   if (!keys.length) return out
-  const leads = (await db.query(
-    `SELECT DISTINCT ON (cm_phone_key(s.phone)) cm_phone_key(s.phone) AS key, s.id, TRIM(s.first_name || ' ' || s.last_name) AS name, s.sms_consent_at
-       FROM submissions s WHERE cm_phone_key(s.phone) = ANY($1) ORDER BY cm_phone_key(s.phone), s.created_at DESC`, [keys]
-  )).rows
-  for (const l of leads) out.set(l.key, { lead: { id: Number(l.id), name: l.name || null } })
-  const clients = (await db.query(
-    `SELECT DISTINCT ON (cm_phone_key(k.phone_e164)) cm_phone_key(k.phone_e164) AS key, bc.display_name AS name
-       FROM billing_client_contacts k JOIN billing_clients bc ON bc.id = k.client_id
-      WHERE k.phone_e164 IS NOT NULL AND cm_phone_key(k.phone_e164) = ANY($1) ORDER BY cm_phone_key(k.phone_e164), k.updated_at DESC`, [keys]
-  )).rows
-  for (const c of clients) out.set(c.key, { ...(out.get(c.key) || {}), client: c.name })
+  // Asked together: one wait on the database for both.
+  const [leads, clients] = await Promise.all([
+    db.query(
+      `SELECT DISTINCT ON (cm_phone_key(s.phone)) cm_phone_key(s.phone) AS key, s.id, TRIM(s.first_name || ' ' || s.last_name) AS name, s.sms_consent_at
+         FROM submissions s WHERE cm_phone_key(s.phone) = ANY($1) ORDER BY cm_phone_key(s.phone), s.created_at DESC`, [keys]
+    ),
+    db.query(
+      `SELECT DISTINCT ON (cm_phone_key(k.phone_e164)) cm_phone_key(k.phone_e164) AS key, bc.display_name AS name
+         FROM billing_client_contacts k JOIN billing_clients bc ON bc.id = k.client_id
+        WHERE k.phone_e164 IS NOT NULL AND cm_phone_key(k.phone_e164) = ANY($1) ORDER BY cm_phone_key(k.phone_e164), k.updated_at DESC`, [keys]
+    ),
+  ])
+  for (const l of leads.rows) out.set(l.key, { lead: { id: Number(l.id), name: l.name || null } })
+  for (const c of clients.rows) out.set(c.key, { ...(out.get(c.key) || {}), client: c.name })
   return out
 }
 const nameOf = (savedName, known) => savedName || known?.client || known?.lead?.name || null
+
+/**
+ * The name on file for each of these numbers (a client's, else the newest
+ * lead's): Map of phone key to name. For a list read with named: false,
+ * whose rows carry only the name saved on the conversation.
+ */
+export async function smsNamesOnFile(db, phoneKeys) {
+  const known = await namesFor(db, [...new Set(phoneKeys.filter(Boolean))])
+  return new Map([...known].map(([key, k]) => [key, nameOf(null, k)]).filter(([, name]) => name))
+}
 
 // --- the list --------------------------------------------------------------------------
 
@@ -201,8 +214,11 @@ const FOLD_SQL = (expr) => `translate(lower(${expr}), 'áàäâãéèëêíìï�
  * person wrote last) | mine | closed. q searches every conversation, open
  * or closed: names, the number, and what any text says. before is the
  * inbox's cursor ({ at, tie }, see server/inbox/list.js) and limit the page size.
+ * named: false leaves out the names on file (a second wait on the database)
+ * for a caller that asks for them itself, with smsNamesOnFile, alongside
+ * whatever else its rows need.
  */
-export async function listSmsConversations(db, { view = 'open', accountId = null, q = '', before = null, limit = 100 } = {}) {
+export async function listSmsConversations(db, { view = 'open', accountId = null, q = '', before = null, limit = 100, named = true } = {}) {
   const term = typeof q === 'string' ? q.replace(/\s+/g, ' ').trim().slice(0, MAX_SEARCH_LENGTH) : ''
   const folded = foldText(term)
   const params = []
@@ -248,7 +264,7 @@ export async function listSmsConversations(db, { view = 'open', accountId = null
       ORDER BY l.at DESC, c.id DESC LIMIT ${max}`,
     params
   )
-  const known = await namesFor(db, rows.map((r) => r.phone_key))
+  const known = named ? await namesFor(db, rows.map((r) => r.phone_key)) : new Map()
   return rows.map((r) => {
     const k = known.get(r.phone_key)
     return {

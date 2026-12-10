@@ -24,7 +24,7 @@ export const SECTIONS = {
 export const UPDATES = [
   {
     id: 'calls-never-rang',
-    at: '2026-12-09T02:45:00Z',
+    at: '2026-12-10T05:34:00Z',
     section: 'calls',
     any: ['calls.view'],
     title: 'Calls that never rang are no longer missed calls',
@@ -37,6 +37,19 @@ export const UPDATES = [
       'For a spam number, open the ⋯ menu on the row and choose No callback needed. Its calls then leave the list.',
       'Earlier calls of this kind were moved too, so Needs attention may be shorter than it was.',
       'On a phone, the four lists on the Calls page are now four buttons instead of a row of tabs.',
+    ],
+  },
+  {
+    id: 'inbox-switches-at-once',
+    at: '2026-12-10T05:32:00Z',
+    section: 'messages',
+    any: ['crm.view', 'whatsapp.view', 'sms.view'],
+    title: 'The Inbox changes channel without a wait',
+    summary: 'Choosing Website, WhatsApp or Text at the top of the Inbox now shows that list at once. Before, the old list stayed on the screen for about a second first.',
+    points: [
+      'The same goes for returning to All, and for Open, Waiting, Mine and Closed once you have opened them.',
+      'The list is still checked against the newest messages every time, a moment after it appears.',
+      'The Inbox itself also loads about twice as fast.',
     ],
   },
   {
