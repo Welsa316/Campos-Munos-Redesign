@@ -24,7 +24,7 @@ export const SECTIONS = {
 export const UPDATES = [
   {
     id: 'text-pictures',
-    at: '2026-12-10T09:00:00Z',
+    at: '2026-12-10T09:20:00Z',
     section: 'messages',
     any: ['sms.view'],
     title: 'Pictures sent by text now show in the Inbox',
