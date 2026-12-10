@@ -24,7 +24,7 @@ export const SECTIONS = {
 export const UPDATES = [
   {
     id: 'chat-photos-and-saved-names',
-    at: '2026-12-10T08:00:00Z',
+    at: '2026-12-10T07:45:00Z',
     section: 'messages',
     any: ['whatsapp.view', 'sms.view', 'calls.view'],
     title: 'Photos show again, and a saved name follows the number',
