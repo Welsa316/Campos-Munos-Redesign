@@ -52,6 +52,9 @@ test('a saved copy keeps the sender’s name, or gets one that says what it is',
   assert.equal(fileNameFor({ id: 7, kind: 'image', mime: 'image/jpeg', filename: null }), 'whatsapp-image-7.jpg')
   assert.equal(fileNameFor({ id: 9, kind: 'audio', mime: 'audio/ogg', filename: null }), 'whatsapp-audio-9.ogg')
   assert.equal(fileNameFor({ id: 3, kind: 'document', mime: 'application/x-unknown', filename: '' }), 'whatsapp-document-3')
+  // A picture that came with a text is named for where it came from.
+  assert.equal(fileNameFor({ id: 7, kind: 'image', mime: 'image/jpeg', filename: null }, 'sms'), 'text-image-7.jpg')
+  assert.equal(fileNameFor({ id: 7, kind: 'document', mime: 'application/pdf', filename: 'Carta.pdf' }, 'sms'), 'Carta.pdf')
 })
 
 test('search folds letters exactly as the server does', () => {
