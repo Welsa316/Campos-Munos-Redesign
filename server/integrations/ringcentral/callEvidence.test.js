@@ -163,6 +163,41 @@ test('voicemail with no person accepting: classified voicemail', () => {
   assert.deepEqual(c.notAnsweredBy.map((p) => p.name), ['Yoletty'])
 })
 
+// After hours the line sends callers straight to the queue's mailbox: a
+// message, but nobody's phone rang, so nobody missed it.
+import { voicemailWithoutRinging } from './callEvidence.js'
+
+test('a voicemail that went straight to the mailbox says no phone rang; one that rang someone first does not', () => {
+  const straight = classify(record([
+    leg(0, LINE, null, { legType: 'PstnToSip', master: true }),
+    leg(1, QUEUE, null, { legType: 'Unknown', message: { id: 'm3', type: 'VoiceMail' } }),
+  ], { result: 'Voicemail' }))
+  assert.equal(straight.classification, 'voicemail', 'still a voicemail: a message someone needs to return')
+  assert.equal(voicemailWithoutRinging(straight), true)
+
+  const rangFirst = classify(record([
+    leg(0, LINE, null, { legType: 'PstnToSip', master: true }),
+    leg(3, YOLETTY, 'No Answer'),
+    leg(30, QUEUE, null, { legType: 'Unknown', message: { id: 'm1', type: 'VoiceMail' } }),
+  ], { result: 'Voicemail' }))
+  assert.equal(voicemailWithoutRinging(rangFirst), false, 'Yoletty’s phone was offered it')
+
+  // Someone's own mailbox: their phone may have rung first (the log does not say).
+  const ownBox = classify(record([
+    leg(0, LINE, null, { legType: 'PstnToSip', master: true }),
+    leg(20, CIRO, null, { legType: 'Unknown', message: { id: 'm2', type: 'VoiceMail' } }),
+  ]))
+  assert.equal(voicemailWithoutRinging(ownBox), false)
+
+  // Seen live ringing a person: not "no phone rang", even with a system-only log.
+  const liveRang = { ...straight, live: { parties: [{ person: true, rang: { from: 'x' } }] } }
+  assert.equal(voicemailWithoutRinging(liveRang), false)
+  // Offered to someone by any record (a live ring is added to offeredTo): never "no phone rang".
+  assert.equal(voicemailWithoutRinging({ ...straight, offeredTo: [{ extensionId: '9101', name: 'Yoletty', live: true }] }), false)
+  assert.equal(voicemailWithoutRinging({ ...straight, classification: 'not_answered' }), false, 'only voicemails')
+  assert.equal(voicemailWithoutRinging(null), false)
+})
+
 test('"Voicemail" as a result with no linked message is not proof of voicemail', () => {
   const c = classify(record([], { result: 'Voicemail' }))
   assert.equal(c.classification, 'unknown')

@@ -448,6 +448,25 @@ export function systemOnlyPlaces(evidence) {
   return places.length ? places : null
 }
 
+/**
+ * A voicemail that went to a mailbox without any phone ringing first: no
+ * person was offered it (call log or live events), and every recorded step
+ * went to the phone system (the line dialled, a queue, a menu, the mailbox).
+ * Typically the after-hours route straight to the queue's voicemail. Still a
+ * message left for the firm, so still a callback; this only lets the portal
+ * say that nobody's phone rang, so it is not read as a call someone missed.
+ * A step to a person's extension (their own mailbox, say) or to a forwarded
+ * phone may have rung, so it rules this out.
+ */
+export function voicemailWithoutRinging(evidence) {
+  if (!evidence || evidence.classification !== 'voicemail') return false
+  if ((evidence.offeredTo || []).length || (evidence.notAnsweredBy || []).length) return false
+  if ((evidence.live?.parties || []).some((p) => p.person !== false && p.rang)) return false
+  const steps = Array.isArray(evidence.steps) ? evidence.steps : []
+  if (!steps.length) return false
+  return steps.every((s) => s.to?.kind === 'line' || s.to?.kind === 'none' || (s.to?.kind === 'extension' && s.to.person === false))
+}
+
 export const CLASSIFICATIONS = Object.freeze(['answered', 'not_answered', 'caller_hung_up', 'ended_before_ringing', 'voicemail', 'system', 'unknown'])
 // Proven not answered by anyone it reached: these are the missed calls that
 // need a callback. 'unknown' is never counted as missed (nothing proves it

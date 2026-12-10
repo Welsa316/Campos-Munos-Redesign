@@ -76,6 +76,12 @@ test('a not-confirmed call that reached only the phone system says so, and claim
   assert.doesNotMatch(line, /hung up|abandon|missed/i)
 })
 
+test('a voicemail left without any phone ringing says so, in both languages; one that rang someone names them', () => {
+  assert.equal(statusLine({ classification: 'voicemail', noPhoneRang: true, offeredTo: [], notAnsweredBy: [] }), 'Left a voicemail · no phone rang first (it went straight to the mailbox)')
+  assert.equal(statusLine({ classification: 'voicemail', noPhoneRang: true, offeredTo: [], notAnsweredBy: [] }, 'es'), 'Dejó un mensaje de voz · no sonó ningún teléfono antes (fue directo al buzón)')
+  assert.equal(statusLine({ classification: 'voicemail', noPhoneRang: false, notAnsweredBy: [{ name: 'Yoletty', extension: '101' }] }), 'Left a voicemail · not answered by Yoletty, ext. 101')
+})
+
 test('live: a hang-up says when it happened relative to ringing', () => {
   assert.equal(statusLine({ classification: 'ended_before_ringing', stage: 'before_ringing', offeredTo: [] }), 'Caller hung up at the phone system before any phone rang')
   assert.equal(statusLine({ classification: 'caller_hung_up', stage: 'while_ringing', rang: [{ name: 'Yoletty', extension: '101', seconds: 18 }], offeredTo: [] }),
