@@ -7,12 +7,13 @@ import { audit } from '../billing/audit.js'
 import { hiddenSql } from './hiddenSql.js'
 import { ENTRY_COLORS } from '../colors/palette.js'
 import { InboxError } from './inbox.js'
+import { saveContactName, cleanName, MAX_SAVED_NAME_LENGTH as NAME_MAX } from '../contacts/names.js'
 
 /** A label takes one of the portal's entry colours (colors/palette.js), which every theme already draws. */
 export const LABEL_COLORS = ENTRY_COLORS
 export const MAX_LABEL_LENGTH = 30
 export const MAX_LABELS = 40
-export const MAX_SAVED_NAME_LENGTH = 80
+export const MAX_SAVED_NAME_LENGTH = NAME_MAX
 
 const oneLine = (raw) => (typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim() : '')
 
@@ -75,7 +76,7 @@ export async function deleteLabel(db, id, { account }) {
 }
 
 async function visibleConversation(db, id) {
-  const c = (await db.query(`SELECT c.id, ${hiddenSql('c.wa_id')} AS hidden FROM wa_conversations c WHERE c.id = $1`, [id])).rows[0]
+  const c = (await db.query(`SELECT c.id, cm_phone_key(c.wa_id) AS key, ${hiddenSql('c.wa_id')} AS hidden FROM wa_conversations c WHERE c.id = $1`, [id])).rows[0]
   if (!c || c.hidden) throw new InboxError('Conversation not found', 404, 'not_found')
   return c
 }
@@ -102,19 +103,14 @@ export async function setConversationLabels(db, conversationId, labelIds, { acco
   await audit(db, { actorId: account.id, action: 'whatsapp.labels_set', entityType: 'conversation', entityId: conversationId, details: { labelIds: ids } })
 }
 
-/** Save a name for the number, or clear it with an empty one. */
+/**
+ * Save a name for the number, or clear it with an empty one. The name is the
+ * number's (contacts/names.js): its texts and calls show it too.
+ */
 export async function setSavedName(db, conversationId, rawName, { account }) {
-  if (rawName != null && typeof rawName !== 'string') throw new InboxError('Invalid name')
-  const name = oneLine(rawName)
-  if (name.length > MAX_SAVED_NAME_LENGTH) throw new InboxError(`A name can be at most ${MAX_SAVED_NAME_LENGTH} characters`)
-  await visibleConversation(db, conversationId)
-  await db.query(
-    `UPDATE wa_conversations SET saved_name = $2, saved_name_by = $3, saved_name_at = NOW(), updated_at = NOW() WHERE id = $1`,
-    [conversationId, name || null, account.id]
-  )
-  // The name itself stays out of the log, like every other name.
-  await audit(db, { actorId: account.id, action: name ? 'whatsapp.name_saved' : 'whatsapp.name_cleared', entityType: 'conversation', entityId: conversationId })
-  return { savedName: name || null }
+  try { cleanName(rawName) } catch (err) { throw new InboxError(err.message) }
+  const c = await visibleConversation(db, conversationId)
+  return saveContactName(db, { key: c.key, name: rawName, account, from: 'whatsapp', entityType: 'conversation', entityId: conversationId })
 }
 
 export default { listLabels, createLabel, updateLabel, deleteLabel, setConversationLabels, setSavedName, LABEL_COLORS }

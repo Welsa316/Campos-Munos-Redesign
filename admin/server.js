@@ -31,7 +31,11 @@ export function createAdminServer({
         'script-src': ["'self'"],
         'style-src': ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
         'font-src': ["'self'", 'data:', 'https://fonts.gstatic.com'],
-        'img-src': ["'self'", 'data:'],
+        // blob: for what a chat shows: a photo, voice note or video is
+        // fetched from the API with the session and shown from memory
+        // (modules/whatsapp/files.js). Scripts and frames stay 'self'.
+        'img-src': ["'self'", 'data:', 'blob:'],
+        'media-src': ["'self'", 'blob:'],
         'connect-src': connectSrc,
         'frame-ancestors': ["'none'"],
         'form-action': ["'self'"],

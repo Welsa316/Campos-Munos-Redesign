@@ -23,6 +23,21 @@ export const SECTIONS = {
 
 export const UPDATES = [
   {
+    id: 'chat-photos-and-saved-names',
+    at: '2026-12-10T07:45:00Z',
+    section: 'messages',
+    any: ['whatsapp.view', 'sms.view', 'calls.view'],
+    title: 'Photos show again, and a saved name follows the number',
+    summary: 'Photos, voice notes and videos in WhatsApp chats load again in the browser and in the desktop app. A name you save for a phone number now shows on its WhatsApp chat, its texts and its calls.',
+    points: [
+      'Photos had stopped showing (a broken picture with the word Photo). Nothing was lost: they all show again.',
+      'To save a name, press the pen beside the name at the top of a WhatsApp chat, a text conversation or a call. Calls can now be named too.',
+      'The name belongs to the number: save it in one place and the other two show it. Clear it in one place and it is gone from all three.',
+      'A saved name comes before the client name on file and the name the phone sends. Searching Calls finds it.',
+      'The older WhatsApp and text messages copied into the Inbox were marked read, so Waiting starts at zero. A new message from someone makes their chat waiting again.',
+    ],
+  },
+  {
     id: 'calls-never-rang',
     at: '2026-12-10T05:34:00Z',
     section: 'calls',

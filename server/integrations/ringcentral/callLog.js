@@ -558,6 +558,8 @@ function baseSql(where, searchSql = '') {
              c.first_seen_at, c.updated_at, c.call_key, c.is_primary, c.classification, c.classification_evidence, c.classifier_version,
              lead.id AS lead_id, lead.first_name AS lead_first, lead.last_name AS lead_last, lead.n AS lead_count,
              cl.client_id, cl.client_name,
+             -- The name the firm saved for the number (contacts/names.js).
+             (SELECT cn.name FROM contact_names cn WHERE c.counterpart_key <> '' AND cn.phone_key = c.counterpart_key) AS saved_name,
              -- Marked "someone from the firm" for every call from the number:
              -- a colleague's own phone, so not a website lead even when they
              -- once tried the contact form with it.
@@ -819,7 +821,7 @@ export async function queryCalls(db, { from, to, outcome = 'all', q = '', limit 
     } else {
       params.push(`%${search.replace(/[\\%_]/g, (m) => `\\${m}`)}%`)
       const p = `$${params.length}`
-      searchSql = `(b.client_name ILIKE ${p} OR (b.lead_first || ' ' || b.lead_last) ILIKE ${p} OR b.caller_id_name ILIKE ${p}
+      searchSql = `(b.saved_name ILIKE ${p} OR b.client_name ILIKE ${p} OR (b.lead_first || ' ' || b.lead_last) ILIKE ${p} OR b.caller_id_name ILIKE ${p}
         OR b.classification_evidence->'answeredBy'->>'name' ILIKE ${p}
         OR EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(b.classification_evidence->'offeredTo', '[]'::jsonb)) o WHERE o->>'name' ILIKE ${p})
         -- The portal name of a linked account (Team tab), e.g. "Yoletty" for
@@ -1140,9 +1142,11 @@ export async function callsStamp(db) {
             (SELECT COALESCE(MAX(updated_at)::text, '') FROM follow_up_reminders WHERE target_kind = 'call') AS reminders,
             -- Colours on callers and on reminders (shown on the reminder
             -- chips). Clearing one keeps its row, so this always moves.
-            (SELECT COALESCE(MAX(updated_at)::text, '') FROM entry_colors WHERE kind IN ('caller', 'reminder')) AS colors`
+            (SELECT COALESCE(MAX(updated_at)::text, '') FROM entry_colors WHERE kind IN ('caller', 'reminder')) AS colors,
+            -- Names saved for numbers. Clearing one keeps its row, so this always moves.
+            (SELECT COALESCE(MAX(updated_at)::text, '') FROM contact_names) AS names`
   )).rows[0]
-  return [r.calls?.toISOString?.() ?? '', r.handled, r.excluded, r.numbers, r.reminders, r.colors].join('|')
+  return [r.calls?.toISOString?.() ?? '', r.handled, r.excluded, r.numbers, r.reminders, r.colors, r.names].join('|')
 }
 
 function present(r, names = new Map(), now = new Date()) {
@@ -1150,7 +1154,8 @@ function present(r, names = new Map(), now = new Date()) {
   const callerId = callerIdName(r.caller_id_name)
   let name = null
   let nameSource = null
-  if (r.client_name) { name = r.client_name; nameSource = 'client' } else if (leadName) { name = leadName; nameSource = 'lead' } else if (callerId) { name = callerId; nameSource = 'caller_id' }
+  // A name staff saved comes first: it is how they chose to know this number.
+  if (r.saved_name) { name = r.saved_name; nameSource = 'saved' } else if (r.client_name) { name = r.client_name; nameSource = 'client' } else if (leadName) { name = leadName; nameSource = 'lead' } else if (callerId) { name = callerId; nameSource = 'caller_id' }
   let followUp = null
   if (r.followup_at) {
     followUp = {
@@ -1171,6 +1176,8 @@ function present(r, names = new Map(), now = new Date()) {
     number: r.counterpart_number,
     name,
     nameSource,
+    // The name staff saved for the number, if any (shown in the card to edit).
+    savedName: r.saved_name || null,
     callerIdName: r.caller_id_name,
     // Where the call came from, when the carrier sent a city instead of a name.
     callerLocation: callerLocation(r.caller_id_name),

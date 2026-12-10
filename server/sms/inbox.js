@@ -27,7 +27,8 @@ import { getState, noteSuccess, noteFailure } from '../automation/state.js'
 import { deliveryErrorKind } from '../integrations/ringcentral/sms.js'
 import { displayName, accountsWith } from '../auth/account.js'
 import { hiddenSql } from '../whatsapp/hiddenSql.js'
-import { foldText } from '../whatsapp/inbox.js'
+import { foldText, waiting } from '../whatsapp/inbox.js'
+import { saveContactName, savedNameSql, cleanName, MAX_SAVED_NAME_LENGTH as NAME_MAX } from '../contacts/names.js'
 
 export const HISTORY_DAYS = 90
 export const SYNC_EVERY_MS = 30 * 1000
@@ -42,7 +43,7 @@ const OVERLAP_MS = 10 * 60 * 1000
 const STATE_KEY = 'sms_inbox'
 export const MAX_TEXT_LENGTH = 1000
 export const MAX_NOTE_LENGTH = 2000
-export const MAX_SAVED_NAME_LENGTH = 80
+export const MAX_SAVED_NAME_LENGTH = NAME_MAX
 export const MAX_SEARCH_LENGTH = 80
 const CLIENT_KEY_RE = /^[A-Za-z0-9-]{8,64}$/
 // A sent text that RingCentral's store reports before our own row has its
@@ -203,7 +204,7 @@ export async function smsNamesOnFile(db, phoneKeys) {
 
 const VIEWS = {
   open: "c.status = 'open'",
-  unread: "c.status = 'open' AND l.direction = 'in'",
+  unread: "c.status = 'open' AND l.direction = 'in' AND (c.read_through IS NULL OR l.at > c.read_through)",
   mine: "c.status = 'open' AND c.assigned_to = $ME",
   closed: "c.status = 'closed'",
 }
@@ -235,7 +236,7 @@ export async function listSmsConversations(db, { view = 'open', accountId = null
         WHERE k.phone_e164 IS NOT NULL AND ${FOLD_SQL("COALESCE(bc.display_name, '')")} LIKE $1`, [params[0]]
     )).rows.map((r) => r.key).filter(Boolean)
     filters.push(`(
-      ${FOLD_SQL("COALESCE(c.saved_name, '')")} LIKE ${like}
+      ${FOLD_SQL(`COALESCE(${savedNameSql('c.phone_key')}, '')`)} LIKE ${like}
       OR c.phone_key = ANY(${param(named)})
       ${digits.length >= 3 ? `OR c.phone_key LIKE ${param(`%${digits.replace(/^1(?=\d{10}$)/, '')}%`)}` : ''}
       OR EXISTS (SELECT 1 FROM sms_messages m WHERE m.conversation_id = c.id AND ${FOLD_SQL('m.body')} LIKE ${like})
@@ -253,7 +254,7 @@ export async function listSmsConversations(db, { view = 'open', accountId = null
   }
   const max = Math.min(Math.max(Number(limit) || 100, 1), 200)
   const { rows } = await db.query(
-    `SELECT c.id, c.phone_key, c.number, c.status, c.saved_name, c.assigned_to, ${NAME_SQL('u')} AS assigned_name,
+    `SELECT c.id, c.phone_key, c.number, c.status, c.read_through, ${savedNameSql('c.phone_key')} AS saved_name, c.assigned_to, ${NAME_SQL('u')} AS assigned_name,
             l.at AS last_at, l.direction AS last_direction, LEFT(l.body, 140) AS preview, l.has_attachment AS last_attachment,
             ${term ? `(SELECT m.body FROM sms_messages m WHERE m.conversation_id = c.id AND ${FOLD_SQL('m.body')} LIKE ${like} ORDER BY m.at DESC LIMIT 1)` : 'NULL'} AS match_body
        FROM sms_conversations c
@@ -273,7 +274,7 @@ export async function listSmsConversations(db, { view = 'open', accountId = null
       lastAt: r.last_at, lastDirection: r.last_direction,
       preview: r.preview || null, previewType: !r.preview && r.last_attachment ? 'image' : null,
       match: r.match_body ? snippetAround(r.match_body, folded) : null,
-      needsReply: r.last_direction === 'in' && r.status === 'open',
+      needsReply: waiting(r.last_direction, r.status, r.last_at, r.read_through),
     }
   })
 }
@@ -290,15 +291,15 @@ function snippetAround(body, folded) {
 export async function smsWaiting(db) {
   return (await db.query(
     `SELECT COUNT(*)::int AS n FROM sms_conversations c
-       JOIN LATERAL (SELECT m.direction FROM sms_messages m WHERE m.conversation_id = c.id AND m.status <> 'failed' ORDER BY m.at DESC, m.id DESC LIMIT 1) l ON TRUE
-      WHERE c.status = 'open' AND l.direction = 'in' AND NOT ${hiddenSql('c.number')}`
+       JOIN LATERAL (SELECT m.direction, m.at FROM sms_messages m WHERE m.conversation_id = c.id AND m.status <> 'failed' ORDER BY m.at DESC, m.id DESC LIMIT 1) l ON TRUE
+      WHERE c.status = 'open' AND l.direction = 'in' AND (c.read_through IS NULL OR l.at > c.read_through) AND NOT ${hiddenSql('c.number')}`
   )).rows[0].n
 }
 
 // --- one conversation -------------------------------------------------------------------
 
 async function loadConversation(db, id) {
-  const c = (await db.query(`SELECT c.*, ${hiddenSql('c.number')} AS hidden FROM sms_conversations c WHERE c.id = $1`, [id])).rows[0]
+  const c = (await db.query(`SELECT c.*, ${savedNameSql('c.phone_key')} AS shared_name, ${hiddenSql('c.number')} AS hidden FROM sms_conversations c WHERE c.id = $1`, [id])).rows[0]
   if (!c || c.hidden) throw new SmsError('Conversation not found', 404, 'not_found')
   return c
 }
@@ -357,7 +358,7 @@ export async function getSmsConversation(db, id, { env = process.env, sms = null
   const blocker = await smsBlocker(db, c, { env, sms, now })
   return {
     id: Number(c.id), phone: c.number, status: c.status,
-    savedName: c.saved_name ?? null, client: k?.client ?? null, lead: k?.lead ?? null,
+    savedName: c.shared_name ?? null, client: k?.client ?? null, lead: k?.lead ?? null,
     assignee: assignee?.rows[0] || null,
     messages: messages.rows.map((m) => ({
       key: `sms-${m.id}`, direction: m.direction, at: m.at, body: m.body || null, attachment: m.has_attachment,
@@ -517,14 +518,11 @@ export async function setStatus(db, conversationId, status, { account }) {
   await audit(db, { actorId: account.id, action: `sms.${status}`, entityType: 'sms_conversation', entityId: conversationId })
 }
 
+/** Save a name for the number, or clear it: the number's, so WhatsApp and Calls show it too (contacts/names.js). */
 export async function setSavedName(db, conversationId, rawName, { account }) {
-  if (rawName != null && typeof rawName !== 'string') throw new SmsError('Invalid name')
-  const name = (rawName ?? '').replace(/\s+/g, ' ').trim()
-  if (name.length > MAX_SAVED_NAME_LENGTH) throw new SmsError(`A name can be at most ${MAX_SAVED_NAME_LENGTH} characters`)
-  await loadConversation(db, conversationId)
-  await db.query('UPDATE sms_conversations SET saved_name = $2, saved_name_by = $3, saved_name_at = NOW(), updated_at = NOW() WHERE id = $1', [conversationId, name || null, account.id])
-  await audit(db, { actorId: account.id, action: name ? 'sms.name_saved' : 'sms.name_cleared', entityType: 'sms_conversation', entityId: conversationId })
-  return { savedName: name || null }
+  try { cleanName(rawName) } catch (err) { throw new SmsError(err.message) }
+  const c = await loadConversation(db, conversationId)
+  return saveContactName(db, { key: c.phone_key, name: rawName, account, from: 'sms', entityType: 'sms_conversation', entityId: conversationId })
 }
 
 export default {

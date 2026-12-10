@@ -124,6 +124,8 @@ export const ACTIONS = {
   'POST /api/contacts/notes': { key: 'contacts.note_added', label: 'Added a note to a call', entity: 'call', details: (req) => ({ callId: Number(body(req).callId) || undefined }) },
   'PATCH /api/contacts/notes/:id': { key: 'contacts.note_edited', label: 'Edited a call note', entity: 'note' },
   'DELETE /api/contacts/notes/:id': { key: 'contacts.note_deleted', label: 'Deleted a call note', entity: 'note' },
+  // The name itself is never logged, like every other name.
+  'PUT /api/contacts/name': { key: 'contacts.name_saved', label: 'Saved or cleared the name for a caller’s number', entity: 'call', details: (req) => ({ callId: Number(body(req).callId) || undefined }) },
   'PUT /api/contacts/matches': { key: 'contacts.match_decided', label: 'Decided whether a website lead is the same person as a caller', entity: 'lead', details: (req) => ({ lead: Number(body(req).lead) || undefined, state: typeof body(req).state === 'string' ? body(req).state : undefined }) },
   'POST /api/calls/episodes/handled': { key: 'calls.episode_handled', label: 'Marked a caller’s unanswered calls handled', entity: 'call',
     details: (req) => ({ calls: Array.isArray(body(req).callIds) ? body(req).callIds.length : 0 }) },

@@ -14,13 +14,21 @@
         <section ref="cardRef" role="dialog" aria-modal="true" :aria-labelledby="`call-card-title-${call.id}`"
           class="call-card pointer-events-auto relative w-full sm:max-w-[640px] max-h-[88dvh] sm:max-h-[min(760px,calc(100dvh-3rem))] overflow-y-auto overscroll-contain bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl ring-1 ring-gray-200 font-ui pb-[env(safe-area-inset-bottom)] sm:pb-0">
           <div class="sm:hidden mx-auto mt-2.5 h-1 w-10 rounded-full bg-gray-300" aria-hidden="true"></div>
-          <header :data-entry-color="color || undefined" class="sticky top-0 z-10 bg-white px-5 sm:px-6 pt-4 sm:pt-5 pb-4 border-b border-gray-100 flex items-start gap-3">
+          <header :data-entry-color="color || undefined" class="sticky top-0 z-10 bg-white px-5 sm:px-6 pt-4 sm:pt-5 pb-4 border-b border-gray-100 flex flex-wrap items-start gap-3">
             <span :class="call.exclusion ? 'bg-gray-100 text-gray-500' : look.badge"
               class="w-10 h-10 flex-shrink-0 rounded-full inline-flex items-center justify-center" :title="look.label">
               <FaIcon :name="look.icon" />
             </span>
             <div class="min-w-0 flex-1">
-              <h2 :id="`call-card-title-${call.id}`" ref="headingRef" tabindex="-1" class="font-ui text-[18px] font-semibold tracking-tight text-gray-900 outline-none truncate">{{ displayName }}</h2>
+              <div class="flex items-center gap-1 min-w-0">
+                <h2 :id="`call-card-title-${call.id}`" ref="headingRef" tabindex="-1" class="font-ui text-[18px] font-semibold tracking-tight text-gray-900 outline-none truncate">{{ displayName }}</h2>
+                <!-- The name the firm saved for this number: its texts and WhatsApp chat show it too. -->
+                <button v-if="canExclude && call.number && !nameEditing" ref="nameBtn" type="button" @click="startName"
+                  :aria-label="t(call.savedName ? 'name.edit' : 'name.add')" :title="t(call.savedName ? 'name.edit' : 'name.add')"
+                  class="name-btn flex-shrink-0 w-9 h-9 rounded-lg inline-flex items-center justify-center">
+                  <FaIcon name="pen" class="text-[11px]" />
+                </button>
+              </div>
               <p class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-gray-600">
                 <a v-if="call.number" :href="telHref(call.number)" class="tabular-nums hover:text-brand-navy hover:underline">{{ phone(call.number) }}</a>
                 <span v-else>{{ t('caller.withheld') }}</span>
@@ -34,6 +42,16 @@
               class="w-11 h-11 -mr-2 -mt-1.5 flex-shrink-0 rounded-full hover:bg-gray-100 text-gray-500 hover:text-gray-800 inline-flex items-center justify-center">
               <FaIcon name="xmark" />
             </button>
+            <!-- Under the name, across the card: a phone's header column is too narrow for it. -->
+            <form v-if="nameEditing" data-name-form class="basis-full flex flex-wrap items-center gap-2 sm:pl-[3.25rem]" @submit.prevent="saveName">
+              <label :for="`call-name-${call.id}`" class="sr-only">{{ t('name.label') }}</label>
+              <input :id="`call-name-${call.id}`" ref="nameField" v-model="nameDraft" type="text" maxlength="80" autocomplete="off"
+                :placeholder="t('name.placeholder')" class="form-input name-field" @keydown.esc.prevent="stopName" />
+              <button type="submit" :disabled="nameBusy" class="btn btn-save">{{ t(nameBusy ? 'act.saving' : 'name.save') }}</button>
+              <button type="button" class="btn btn-quiet" @click="stopName">{{ t('name.cancel') }}</button>
+              <p class="basis-full text-[12px] text-gray-600">{{ t('name.help') }}</p>
+              <p v-if="nameError" role="alert" class="basis-full text-[12px] text-brand-red">{{ nameError }}</p>
+            </form>
           </header>
 
           <div class="px-5 sm:px-6 py-5 space-y-5">
@@ -117,6 +135,8 @@ import CallDetails from './CallDetails.vue'
 import CallNotes from '../contacts/CallNotes.vue'
 import ContactHistory from '../contacts/ContactHistory.vue'
 import { can } from '../../composables/useAuth.js'
+import { useApi } from '../../composables/useApi.js'
+import { toast } from '../../composables/useToast.js'
 import EpisodeCalls from './EpisodeCalls.vue'
 import FollowUpReminders from '../reminders/FollowUpReminders.vue'
 import ColorPickerButton from '../../components/colors/ColorPickerButton.vue'
@@ -147,7 +167,7 @@ const props = defineProps({
   reminders: { type: Array, default: () => [] },
   canRemind: Boolean,
 })
-const emit = defineEmits(['close', 'callback', 'handled', 'reopen', 'exclude', 'count-again', 'open-call', 'reminders-changed'])
+const emit = defineEmits(['close', 'callback', 'handled', 'reopen', 'exclude', 'count-again', 'open-call', 'reminders-changed', 'name-saved'])
 const canDeleteAnyNote = computed(() => can('team.manage'))
 const { t, lang, locale } = useT(CALLS)
 const historyRef = ref(null)
@@ -174,6 +194,40 @@ const exclusionDetail = computed(() => {
   parts.push(at ? t('card.marked_by_on', { by, date: at.toLocaleDateString(locale.value, { timeZone: FIRM_TIME_ZONE, month: 'short', day: 'numeric' }) }) : t('card.marked_by', { by }))
   return parts.join(' · ')
 })
+// Saving a name for the caller's number (PUT /api/contacts/name).
+const { put } = useApi()
+const nameEditing = ref(false)
+const nameDraft = ref('')
+const nameBusy = ref(false)
+const nameError = ref('')
+const nameField = ref(null)
+const nameBtn = ref(null)
+function startName() {
+  nameDraft.value = props.call.savedName || ''
+  nameError.value = ''
+  nameEditing.value = true
+  nextTick(() => { nameField.value?.focus(); nameField.value?.select() })
+}
+function stopName() {
+  nameEditing.value = false
+  nextTick(() => nameBtn.value?.focus())
+}
+async function saveName() {
+  const name = nameDraft.value.trim()
+  nameBusy.value = true
+  nameError.value = ''
+  try {
+    await put('/api/contacts/name', { callId: props.call.id, name })
+    emit('name-saved', props.call)
+    stopName()
+    toast({ text: t(name ? 'name.saved' : 'name.cleared') })
+  } catch (e) {
+    nameError.value = e.message || t('name.failed')
+  } finally {
+    nameBusy.value = false
+  }
+}
+
 const BOX = { open: 'bg-amber-50 ring-1 ring-amber-200', done: 'bg-green-50 ring-1 ring-green-200', quiet: 'bg-gray-50 ring-1 ring-gray-200' }
 
 // A different call (or the same one re-read) keeps the card; a new call
@@ -184,6 +238,7 @@ watch(() => props.call, (c) => {
   if (loadedFor === c.id) return
   loadedFor = c.id
   showEvidence.value = false
+  nameEditing.value = false
 }, { immediate: true })
 
 function focusHeading() { headingRef.value?.focus({ preventScroll: true }) }
@@ -193,7 +248,7 @@ watch(() => props.call?.id, (id) => { if (id) nextTick(focusHeading) })
 
 // Escape closes the card wherever focus is (it is the topmost layer).
 // A Remind me panel inside the card closes first.
-function onKey(e) { if (e.key === 'Escape' && props.call && !e.target.closest?.('[data-reminder-popover], [data-color-picker]')) { e.preventDefault(); e.stopImmediatePropagation(); close() } }
+function onKey(e) { if (e.key === 'Escape' && props.call && !e.target.closest?.('[data-reminder-popover], [data-color-picker], [data-name-form]')) { e.preventDefault(); e.stopImmediatePropagation(); close() } }
 watch(() => Boolean(props.call), (open) => {
   if (open) document.addEventListener('keydown', onKey, true)
   else document.removeEventListener('keydown', onKey, true)
@@ -208,7 +263,7 @@ function close() {
 }
 
 function trapFocus(e) {
-  const nodes = cardRef.value?.querySelectorAll('a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])')
+  const nodes = cardRef.value?.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])')
   if (!nodes?.length) return
   const first = nodes[0]
   const last = nodes[nodes.length - 1]
@@ -227,6 +282,14 @@ function trapFocus(e) {
 .btn-call:hover { background: color-mix(in srgb, var(--success-solid) 86%, #000); }
 .btn-quiet { background: var(--surface); color: var(--text-strong); box-shadow: inset 0 0 0 1px var(--border); }
 .btn-quiet:hover:not(:disabled) { background: var(--surface-hover); color: var(--text-primary); }
+.btn-save { background: var(--primary); color: var(--text-on-primary); }
+.btn-save:hover:not(:disabled) { background: color-mix(in srgb, var(--primary) 86%, #000); }
+.name-btn { color: var(--text-secondary); transition: background-color 160ms ease, color 160ms ease; }
+.name-btn:hover { background: var(--surface-hover); color: var(--text-primary); }
+/* Phones: the field on its own row, Save and Cancel side by side under it. */
+/* Phones: the field on its own row, Save and Cancel together under it. */
+.name-field { flex: 1 1 100%; min-width: 0; height: 44px; padding-top: 0; padding-bottom: 0; }
+@media (min-width: 640px) { .name-field { flex: 1 1 12rem; } }
 
 /* Entrance: rises and settles on a wide screen, slides up from the bottom on
    a phone. Opacity only with reduced motion. */

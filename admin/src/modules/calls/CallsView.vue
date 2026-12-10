@@ -7,7 +7,7 @@
     <CallDetailCard :call="detailCall" :episode="detailEpisode" :return-to="detail.returnTo" :now="now"
       :can-call="canCall" :can-exclude="canExclude" :can-see-leads="canSeeLeads" :can-mark="detailCall ? canMark(detailCall) : false"
       :busy="Boolean(detailCall && busyId === detailCall.id)"
-      :reminders="detailReminders" :can-remind="canRemind" @reminders-changed="loadReminders"
+      :reminders="detailReminders" :can-remind="canRemind" @reminders-changed="loadReminders" @name-saved="load({ quiet: true })"
       @close="closeDetail" @callback="openCall" @handled="(c) => markHandled(c, detailEpisode)" @reopen="reopen" @exclude="(c) => startExclude(c, detailEpisode)" @count-again="countAgain" @open-call="openCallById" />
 
     <div ref="scroller" class="flex-1 overflow-y-auto">

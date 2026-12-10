@@ -19,6 +19,7 @@ import { applyAutomationSchema } from './automationSchema.js'
 import { applyDigestSchema } from './digestSchema.js'
 import { applyColorsSchema } from './colorsSchema.js'
 import { applySmsSchema } from './smsSchema.js'
+import { applyContactNamesSchema } from './contactNamesSchema.js'
 
 async function migrate() {
   const pool = getPool()
@@ -212,6 +213,9 @@ async function migrate() {
     await applyColorsSchema(client)
     // Text messages in the staff inbox (db/smsSchema.js). Needs admin_users.
     await applySmsSchema(client)
+    // One saved name per phone number, and how far each chat has been read
+    // (db/contactNamesSchema.js). After the WhatsApp and text tables.
+    await applyContactNamesSchema(client)
     // The weekly digest's record of what was sent (db/digestSchema.js).
     await applyDigestSchema(client)
     logger.info('Migration complete — tables created.')

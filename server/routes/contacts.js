@@ -10,6 +10,8 @@
 //   POST   /api/contacts/notes        { callId, body }
 //   PATCH  /api/contacts/notes/:id    { body }
 //   DELETE /api/contacts/notes/:id
+//   PUT    /api/contacts/name         { callId, name }: the name the firm
+//                                     saved for the caller's number ('' clears)
 //
 // The number is always read from the call or lead the request names, never
 // taken from the client, and each kind of history entry is shown only to an
@@ -20,6 +22,7 @@ import requireAuth from '../middleware/auth.js'
 import { can, requireAnyCapability as any } from '../middleware/requireCapability.js'
 import { route } from '../middleware/route.js'
 import { accountLimiter } from '../middleware/accountLimiter.js'
+import { saveContactName, ContactNameError } from '../contacts/names.js'
 import { contactHistory, contactMatches, decideMatch, listCallNotes, addCallNote, changeCallNote, ContactError } from '../contacts/contacts.js'
 
 const ID = /^\d{1,15}$/
@@ -37,7 +40,7 @@ export function createContactsRouter({ db = null, writeLimit = CONTACT_WRITES_PE
     error: 'Too many changes in a few minutes. Wait a moment and try again.', code: 'too_many_changes',
   })
 
-  const wrap = route('Contacts error', { errors: [ContactError] })
+  const wrap = route('Contacts error', { errors: [ContactError, ContactNameError] })
 
   // The number behind a call (calls.view) or a website lead (crm.view).
   async function keyFor(req, { callId, submissionId }) {
@@ -77,6 +80,16 @@ export function createContactsRouter({ db = null, writeLimit = CONTACT_WRITES_PE
     if (!key) throw new ContactError('no_number', 'This contact has no number to match on')
     if (!ID.test(String(b.lead ?? ''))) throw new ContactError('not_found', 'Lead not found', 404)
     res.json(await decideMatch(pool(), { key, submissionId: Number(b.lead), state: b.state, accountId: req.account.id }))
+  }))
+
+  // A name for the caller's number, shown on its calls, texts and WhatsApp
+  // chat. The same people who write call notes may save one.
+  router.put('/name', any('calls.exclude'), writes, wrap(async (req, res) => {
+    const b = req.body || {}
+    if (!ID.test(String(b.callId ?? ''))) throw new ContactError('not_found', 'Call not found', 404)
+    const key = await keyFor(req, { callId: b.callId })
+    if (!key) throw new ContactError('no_number', 'This caller withheld their number, so there is nothing to save a name for')
+    res.json(await saveContactName(pool(), { key, name: b.name, account: req.account, from: 'calls', entityType: 'call', entityId: Number(b.callId) }))
   }))
 
   router.get('/notes', any('calls.view'), wrap(async (req, res) => {
