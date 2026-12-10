@@ -1,7 +1,7 @@
 // Reading RingCentral call log records, without a database.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { classifyOutcome, isGenericCallerId, normalizeRecord, groupEpisodes, followUpDecision, unansweredInbound } from './callLog.js'
+import { classifyOutcome, isGenericCallerId, normalizeRecord, groupEpisodes, followUpDecision, unansweredInbound, neverRangInbound } from './callLog.js'
 
 test('outcomes: answered, missed, voicemail; outgoing connected or not', () => {
   assert.equal(classifyOutcome('inbound', 'Accepted'), 'answered')
@@ -116,7 +116,13 @@ test('episodes: something that closed the earlier calls splits them; withheld nu
 test('follow-up decision: kept apart from the classification', () => {
   const d = (over) => followUpDecision(openRow(over))
   assert.equal(d({}), 'confirmed_unanswered')
-  for (const c of ['caller_hung_up', 'ended_before_ringing', 'voicemail']) assert.equal(d({ classification: c }), 'confirmed_unanswered', c)
+  for (const c of ['caller_hung_up', 'voicemail']) assert.equal(d({ classification: c }), 'confirmed_unanswered', c)
+  // Never rang: its own state, never Needs attention, whatever happened since
+  // and whether or not the number can be called back.
+  assert.equal(d({ classification: 'ended_before_ringing' }), 'never_rang')
+  assert.equal(d({ classification: 'ended_before_ringing', handled_at: '2026-11-04T16:00:00Z' }), 'never_rang')
+  assert.equal(d({ classification: 'ended_before_ringing', connected_followup_at: '2026-11-04T16:00:00Z' }), 'never_rang')
+  assert.equal(d({ classification: 'ended_before_ringing', counterpart_key: '' }), 'never_rang')
   assert.equal(d({ classification: 'answered' }), 'confirmed_answered')
   assert.equal(d({ classification: 'unknown' }), 'review')
   assert.equal(d({ classification: 'unknown', connected_followup_at: '2026-11-04T16:00:00Z' }), 'resolved')
@@ -136,9 +142,17 @@ test('follow-up decision: kept apart from the classification', () => {
 test('what staff may mark (handled, no callback needed, cleared) is what the lists can show', () => {
   const ok = (over) => unansweredInbound({ direction: 'inbound', is_internal: false, classification: 'not_answered', outcome: 'missed', ...over })
   // Every class Needs attention or the review group lists.
-  for (const c of ['not_answered', 'caller_hung_up', 'ended_before_ringing', 'voicemail', 'unknown']) assert.equal(ok({ classification: c }), true, c)
+  for (const c of ['not_answered', 'caller_hung_up', 'voicemail', 'unknown']) assert.equal(ok({ classification: c }), true, c)
   // A blocked number or network error, and answered calls, are never listed.
   assert.equal(ok({ classification: 'system' }), false)
+  // A call that never rang has nothing to handle; it can still be marked as
+  // needing no callback (a spam number), by its own rule.
+  assert.equal(ok({ classification: 'ended_before_ringing' }), false)
+  const quiet = (over) => neverRangInbound({ direction: 'inbound', is_internal: false, classification: 'ended_before_ringing', outcome: 'missed', ...over })
+  assert.equal(quiet({}), true)
+  assert.equal(quiet({ is_internal: true }), false)
+  assert.equal(quiet({ direction: 'outbound' }), false)
+  for (const c of ['not_answered', 'caller_hung_up', 'voicemail', 'unknown', 'system', 'answered', null]) assert.equal(quiet({ classification: c }), false, String(c))
   assert.equal(ok({ classification: 'answered' }), false)
   assert.equal(ok({ direction: 'outbound' }), false)
   assert.equal(ok({ is_internal: true }), false)

@@ -9,7 +9,7 @@ const LOOK = {
   answered: { icon: 'phone', badge: 'bg-green-100 text-green-700' },
   not_answered: { icon: 'phone-slash', badge: 'bg-red-100 text-brand-red' },
   caller_hung_up: { icon: 'phone-slash', badge: 'bg-orange-100 text-orange-800' },
-  ended_before_ringing: { icon: 'phone-slash', badge: 'bg-orange-100 text-orange-800' },
+  ended_before_ringing: { icon: 'phone-slash', badge: 'bg-gray-100 text-gray-600' },
   voicemail: { icon: 'voicemail', badge: 'bg-amber-100 text-amber-700' },
   system: { icon: 'ban', badge: 'bg-gray-100 text-gray-600' },
   unknown: { icon: 'circle-question', badge: 'bg-gray-100 text-gray-600' },

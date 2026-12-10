@@ -138,13 +138,20 @@ events** → **Register**), RingCentral reports each call as it happens.
   `direction: Inbound`) reached `Answered`, "answered on a target endpoint and
   media is established". `Answered` on the phone system's side only means the
   call reached the firm, and is shown as "taken by the phone system".
-- **Ended before anyone was rung.** The call was followed to its end (every
-  party seen reached `Disconnected` or `Gone`), no person's phone ever
-  reached `Proceeding`, and no call-log step reached a person. Who ended it,
-  the caller or the system, is not stated. It counts as unanswered (it may
-  need a callback), never against anyone.
-- **When a caller who hung up left.** With the call log's `Hang Up`, the
-  stage becomes *before anyone was rung* or *while ringing Yoletty (18 s)*.
+- **Never rang** (`ended_before_ringing`). The call was followed to its end
+  (every party seen reached `Disconnected` or `Gone`), no person's phone ever
+  reached `Proceeding`, and no call-log step reached a person. It got as far
+  as the phone system (the greeting, the menu, a queue nobody could take)
+  and ended there. Nobody could have answered it, so it is **not an
+  unanswered call**: it is not in Needs attention, not in any missed count
+  (the Calls page, Home, the weekly digest, missed-call alerts), and counts
+  against no one. It is kept, and listed apart under **Calls → Never rang**.
+  A caller who hung up at that stage (the call log's `Hang Up`, with live
+  events to the end and no phone rung) is read the same way, with the stage
+  *before ringing* kept on the call.
+- **When a caller who hung up left.** With the call log's `Hang Up` and a
+  person's phone rung, the reading stays *caller hung up*, with the stage
+  *while ringing Yoletty (18 s)*.
 
 **What they are not used for**
 - **RingCentral's `missedCall` flag** is shown on the phone it was set for,

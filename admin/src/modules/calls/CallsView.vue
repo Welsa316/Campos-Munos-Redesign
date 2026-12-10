@@ -54,11 +54,14 @@
         <section class="bg-white rounded-2xl ring-1 ring-gray-200" :aria-label="t('section.calls')">
           <!-- Tabs, search, filters -->
           <div class="flex flex-wrap items-stretch gap-x-5 gap-y-3 px-4 sm:px-5 pt-3 sm:pt-0 border-b border-gray-100">
-            <div class="flex items-stretch gap-6 order-2 sm:order-none w-full sm:w-auto" role="tablist" :aria-label="t('tabs.label')" @keydown="onTabKey">
+            <!-- Four lists. On a wide screen a row of underlined tabs; on a
+                 phone the row cannot hold four names (least of all in
+                 Spanish), so they are a two-by-two block of buttons, the
+                 same look as the time range under Filters. -->
+            <div class="calls-tabs order-2 sm:order-none w-full sm:w-auto" role="tablist" :aria-label="t('tabs.label')" @keydown="onTabKey">
               <button v-for="tb in TABS" :key="tb.key" :id="`calls-tab-${tb.key}`" type="button" role="tab"
                 :aria-selected="tab === tb.key" :aria-controls="'calls-panel'" :tabindex="tab === tb.key ? 0 : -1" @click="setTab(tb.key)"
-                :class="tab === tb.key ? 'text-gray-900 after:bg-brand-navy' : 'text-gray-600 hover:text-gray-900 after:bg-transparent'"
-                class="relative inline-flex items-center gap-2 min-h-12 sm:min-h-[60px] text-[13.5px] font-semibold after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:rounded-full">
+                class="calls-tab">
                 {{ t(`tab.${tb.key}`) }}
                 <span v-if="tb.key === 'attention' && kpis" :class="kpis.needsAttention ? 'bg-amber-100 text-amber-900' : 'bg-gray-100 text-gray-600'"
                   class="min-w-[22px] px-1.5 py-0.5 rounded-md text-[11px] font-bold tabular-nums text-center">
@@ -148,6 +151,11 @@
               </button>
             </div>
 
+            <!-- Never rang: why these calls are here and not in Needs attention. -->
+            <div v-if="tab === 'never_rang'" class="px-4 sm:px-5 py-3 border-b border-gray-100" data-never-rang-note>
+              <p class="max-w-[78ch] text-[13px] leading-relaxed text-gray-700">{{ t('never_rang.note') }}</p>
+            </div>
+
             <!-- One person: what happened to the calls offered to them. -->
             <p v-if="personRow && tab === 'all'" class="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 sm:px-5 py-2.5 border-b border-gray-100 text-[13px] text-gray-700" data-person-summary>
               <span class="font-semibold text-gray-900">{{ personRow.name }}</span>
@@ -224,6 +232,10 @@
             {{ t('counts.system', { count: counts.system }) }}
             <button type="button" @click="filter = 'system'" class="font-semibold text-brand-navy underline">{{ t('counts.show', { count: counts.system }) }}</button>
           </p>
+          <p v-if="counts.never_rang && filter !== 'never_rang'">
+            {{ t('counts.never_rang', { count: counts.never_rang }) }}
+            <button type="button" @click="filter = 'never_rang'" class="font-semibold text-brand-navy underline">{{ t('counts.show', { count: counts.never_rang }) }}</button>
+          </p>
           <p v-if="counts.unconfirmed && filter !== 'unconfirmed'">
             {{ t('counts.unconfirmed', { count: counts.unconfirmed }) }}
             <button type="button" @click="filter = 'unconfirmed'" class="font-semibold text-brand-navy underline">{{ t('counts.show', { count: counts.unconfirmed }) }}</button>
@@ -289,7 +301,10 @@ const { get, post, del } = useApi()
 // The page's words follow the EN | ES switch (i18n/calls.js).
 const { t, lang, locale } = useT(CALLS)
 
-const TABS = [{ key: 'attention' }, { key: 'handled' }, { key: 'all' }]
+// Never rang: calls that ended at the phone system before any phone was
+// offered them. Their own list, so they are kept and seen but are no one's
+// missed call; it carries no count, which would read as work waiting.
+const TABS = [{ key: 'attention' }, { key: 'handled' }, { key: 'never_rang' }, { key: 'all' }]
 // Needs attention looks back this far (server: ATTENTION_DAYS).
 const ATTENTION_DAYS = 90
 
@@ -322,7 +337,7 @@ function fromLink(q) {
   filter.value = typeof q.filter === 'string' && /^[a-z_]{1,20}$/.test(q.filter) ? q.filter : 'all'
   personFilter.value = typeof q.person === 'string' && /^\d+$/.test(q.person) ? q.person : ''
   businessHours.value = q.hours === 'business'
-  tab.value = q.tab === 'handled' ? 'handled' : q.tab === 'all' || q.range || q.filter || q.hours ? 'all' : 'attention'
+  tab.value = q.tab === 'handled' || q.tab === 'never_rang' ? q.tab : q.tab === 'all' || q.range || q.filter || q.hours ? 'all' : 'attention'
   filtersOpen.value = Boolean(q.filter || q.hours || q.person)
   // /calls?call=<id> (a reminder's email or notification): that caller's card, once the list is in.
   const id = Number(q.call)
@@ -436,7 +451,7 @@ async function load({ quiet = false } = {}) {
   try {
     const params = new URLSearchParams({ kpis: '1' })
     if (tab.value !== 'all') {
-      // Needs attention and Handled both look back ATTENTION_DAYS.
+      // Needs attention, Handled and Never rang all look back ATTENTION_DAYS.
       params.set('from', new Date(Date.now() - ATTENTION_DAYS * 864e5).toISOString())
       params.set('to', new Date(Date.now() + 60 * 1000).toISOString())
       params.set('outcome', tab.value)
@@ -876,10 +891,10 @@ const metrics = computed(() => [
 const OUTCOMES = [
   { key: 'all', tone: 'text-gray-900', count: (c) => (c.incoming || 0) + (c.outgoing || 0) },
   { key: 'answered', tone: 'text-green-700', count: (c) => c.answered },
-  { key: 'unanswered', tone: 'text-brand-red', count: (c) => (c.missed || 0) + (c.hung_up || 0) + (c.ended || 0) + (c.voicemail || 0) },
+  { key: 'unanswered', tone: 'text-brand-red', count: (c) => (c.missed || 0) + (c.hung_up || 0) + (c.voicemail || 0) },
   { key: 'missed', tone: 'text-brand-red', count: (c) => c.missed },
   { key: 'hung_up', tone: 'text-orange-800', count: (c) => c.hung_up },
-  { key: 'ended', tone: 'text-orange-800', count: (c) => c.ended },
+  { key: 'never_rang', tone: 'text-gray-700', count: (c) => c.never_rang },
   { key: 'voicemail', tone: 'text-amber-700', count: (c) => c.voicemail },
   { key: 'not_returned', tone: 'text-brand-red', count: (c) => c.not_returned },
   { key: 'handled', tone: 'text-green-700', count: (c) => c.handled },
@@ -901,6 +916,7 @@ const listSummary = computed(() => {
     return t('list.callers', { count: people }) + (open > people ? t('list.open_calls', { count: open }) : '')
   }
   if (tab.value === 'handled') return t('list.handled', { count: n })
+  if (tab.value === 'never_rang') return t('list.never_rang', { count: n })
   return t('list.calls', { count: n })
 })
 const scopeLabel = computed(() => {
@@ -940,6 +956,7 @@ const emptyText = computed(() => {
   if (searched.value) return t('emptytext.search')
   if (tab.value === 'attention') return t(activeFilters.value ? 'emptytext.attention_filtered' : 'emptytext.attention')
   if (tab.value === 'handled') return t(activeFilters.value ? 'emptytext.handled_filtered' : 'emptytext.handled')
+  if (tab.value === 'never_rang') return t(activeFilters.value ? 'emptytext.never_rang_filtered' : 'emptytext.never_rang')
   if (filter.value === 'excluded') return t('emptytext.excluded')
   if (filter.value !== 'all') return t('emptytext.filtered')
   return t(sync.value?.lastSuccessAt ? 'emptytext.range' : 'emptytext.first')
@@ -948,6 +965,28 @@ const emptyText = computed(() => {
 </script>
 
 <style scoped>
+/* The four lists. Phone: a two-by-two block of buttons (the selected one
+   filled). From 640px: a row of tabs, the selected one underlined. */
+.calls-tabs {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.25rem;
+  padding: 0.25rem; margin-bottom: 0.75rem; border-radius: 0.75rem;
+  background: var(--surface-subtle);
+}
+.calls-tab {
+  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+  min-height: 2.75rem; padding: 0 0.5rem; border-radius: 0.5rem;
+  font-size: 13.5px; font-weight: 600; white-space: nowrap; color: var(--text-strong);
+  transition: background-color 0.15s, color 0.15s;
+}
+.calls-tab[aria-selected='true'] { background: var(--primary); color: var(--text-on-primary); }
+@media (min-width: 640px) {
+  .calls-tabs { display: flex; align-items: stretch; gap: 1.5rem; padding: 0; margin-bottom: 0; border-radius: 0; background: none; }
+  .calls-tab { justify-content: flex-start; min-height: 60px; padding: 0; border-radius: 0; color: var(--text-secondary); }
+  .calls-tab:hover { color: var(--text-primary); }
+  .calls-tab[aria-selected='true'] { background: none; color: var(--text-primary); }
+  .calls-tab::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; border-radius: 9999px; background: transparent; }
+  .calls-tab[aria-selected='true']::after { background: var(--primary); }
+}
 /* Caller · what happened · received · next step: the header and every row share it. */
 .calls-cols { --call-cols: minmax(0, 1fr) minmax(0, 1.3fr) 92px 262px; }
 .flabel { display: block; margin-bottom: 6px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-secondary); }

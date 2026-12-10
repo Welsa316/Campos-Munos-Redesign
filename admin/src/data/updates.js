@@ -23,6 +23,23 @@ export const SECTIONS = {
 
 export const UPDATES = [
   {
+    id: 'calls-never-rang',
+    at: '2026-12-10T05:34:00Z',
+    section: 'calls',
+    any: ['calls.view'],
+    title: 'Calls that never rang are no longer missed calls',
+    summary: 'A call that reached the phone system (the greeting or the menu) and ended before any phone rang is not a missed call any more. Nobody could have answered it, so it is not counted against anyone.',
+    points: [
+      'These calls have their own list: Calls → Never rang. They are kept there for the record, newest first, for the last 90 days.',
+      'They are out of Needs attention and out of every missed-call number: the Calls page, the Home card, the weekly summary and the missed-call alerts.',
+      'A caller who hangs up during the greeting, before any phone rings, is treated the same way.',
+      'If the number belongs to a client or a website lead, the row says so. Call back only if you recognise the caller.',
+      'For a spam number, open the ⋯ menu on the row and choose No callback needed. Its calls then leave the list.',
+      'Earlier calls of this kind were moved too, so Needs attention may be shorter than it was.',
+      'On a phone, the four lists on the Calls page are now four buttons instead of a row of tabs.',
+    ],
+  },
+  {
     id: 'inbox-switches-at-once',
     at: '2026-12-10T05:32:00Z',
     section: 'messages',

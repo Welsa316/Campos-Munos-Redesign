@@ -44,7 +44,7 @@ through Thursday the 3rd.
 | What they asked about | per consultation type | this week's website leads, by `consultation_type`, most first |
 | Where they came from | per campaign | this week's website leads, by `utm_source`, `utm_medium` and `utm_campaign`: the six busiest by name (a tag is cut at 60 characters), the others as "Other campaigns", untagged leads as "No campaign link" |
 | Phones, office hours | Answered | incoming outside calls in office hours classified `answered` |
-| | Not answered | `summarizeMissed`: proven not answered by anyone (not answered, caller hung up, ended before ringing, voicemail), not marked "No callback needed" |
+| | Not answered | `summarizeMissed`: proven not answered by anyone (not answered, caller hung up, voicemail), not marked "No callback needed". A call that never rang (it ended at the phone system before any phone was offered it) is not in this figure |
 | | Not called back | `summarizeMissed().notReturned`: of those, nobody has called the number since, the caller has not got through since, and nobody marked it handled |
 | | After hours | incoming outside calls outside office hours, and how many left a voicemail |
 | Follow-up | This week's leads now | this week's website leads by their current status |

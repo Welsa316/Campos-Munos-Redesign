@@ -21,7 +21,7 @@
 // Anything else is 'unknown', with the reason why.
 import { REASON_MEANING } from './reasonMeanings.js'
 
-export const CLASSIFIER_VERSION = 4
+export const CLASSIFIER_VERSION = 5
 
 const MAX_LEGS = 60
 const DROP_KEYS = new Set(['recording', 'billing', 'uri', 'contentUri'])
@@ -337,6 +337,13 @@ export function classifyCall(records, { direction, directory = null, events = nu
     return done('unknown')
   }
 
+  // Never rang: seen live to its end, no person's phone was ever offered it,
+  // and no step in the call log reached an extension that is, or may be, a
+  // person's. It ended at the phone system (a greeting, a menu, a queue
+  // nobody could take).
+  const personLegs = attempts.filter((x) => x.to.kind === 'extension' && x.to.person !== false)
+  const neverRang = seenToEnd && !liveRang.length && !livePeople.some((p) => p.answered) && !personLegs.length && !offeredTo.length
+
   // 3. The caller hung up before the call was answered. Whether anyone was
   //    rung before that is only known when a leg shows it.
   const hangUps = steps.filter((s) => s.reason === 'Hang Up')
@@ -348,6 +355,13 @@ export function classifyCall(records, { direction, directory = null, events = nu
     if (seenToEnd && liveRang.length) stage = 'while_ringing'
     else if (seenToEnd && !offeredTo.length) stage = 'before_ringing'
     if (!offeredTo.length && stage !== 'before_ringing') gaps.add('alerting_unknown')
+    // Hung up at the phone system before any person's phone was offered the
+    // call: it never rang, the same as a call that ended there without a
+    // recorded hang-up. Not a missed call.
+    if (neverRang) {
+      facts.push({ code: 'ended_before_ringing', level: 'live', at: lastEndedAt(live), events: live.events })
+      return done(NEVER_RANG_CLASS, { stage })
+    }
     return done('caller_hung_up', { stage })
   }
 
@@ -368,10 +382,9 @@ export function classifyCall(records, { direction, directory = null, events = nu
   // in the call log reached a person: it ended at the phone system (a
   // greeting, a menu, a queue nobody could take) before anyone was rung.
   // Who ended it, the caller or the system, is not stated.
-  const personLegs = attempts.filter((x) => x.to.kind === 'extension' && x.to.person !== false)
-  if (seenToEnd && !liveRang.length && !livePeople.some((p) => p.answered) && !personLegs.length && !offeredTo.length) {
-    facts.push({ code: 'ended_before_ringing', level: 'live', at: live.parties.map((p) => p.endedAt).filter(Boolean).sort().pop() ?? null, events: live.events })
-    return done('ended_before_ringing')
+  if (neverRang) {
+    facts.push({ code: 'ended_before_ringing', level: 'live', at: lastEndedAt(live), events: live.events })
+    return done(NEVER_RANG_CLASS)
   }
 
   // 5. The phone system ended it (block list, account not accepting calls, a
@@ -388,6 +401,9 @@ export function classifyCall(records, { direction, directory = null, events = nu
   if (steps.some(isUnsure)) gaps.add('extension_type_unknown')
   return done('unknown')
 }
+
+// When the last party seen in the live events ended.
+const lastEndedAt = (live) => live.parties.map((p) => p.endedAt).filter(Boolean).sort().pop() ?? null
 
 // Two entries are the same person: the same extension id, or, without one,
 // the same extension number.
@@ -433,7 +449,13 @@ export function systemOnlyPlaces(evidence) {
 }
 
 export const CLASSIFICATIONS = Object.freeze(['answered', 'not_answered', 'caller_hung_up', 'ended_before_ringing', 'voicemail', 'system', 'unknown'])
-// Proven not answered by anyone: these are the missed calls that need a
-// callback. 'unknown' is never counted as missed (nothing proves it was), and
-// 'system' (a blocked number, a network error) needs no callback.
-export const UNANSWERED_CLASSES = Object.freeze(['not_answered', 'caller_hung_up', 'ended_before_ringing', 'voicemail'])
+// Proven not answered by anyone it reached: these are the missed calls that
+// need a callback. 'unknown' is never counted as missed (nothing proves it
+// was), and 'system' (a blocked number, a network error) needs no callback.
+export const UNANSWERED_CLASSES = Object.freeze(['not_answered', 'caller_hung_up', 'voicemail'])
+// Never rang: the call reached the phone system (a greeting, a menu, a queue
+// nobody could take) and ended there before any person's phone was offered
+// it. Nobody could have answered it, so it is not a missed call: it is kept
+// and listed apart (Calls → Never rang), out of Needs attention and out of
+// every missed count.
+export const NEVER_RANG_CLASS = 'ended_before_ringing'

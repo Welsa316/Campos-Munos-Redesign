@@ -67,8 +67,9 @@ this order:
 |---|---|
 | `not_actionable` | Outgoing; between extensions; a duplicate record of a call (not `is_primary`); withheld number; ended by the phone system; not classified yet |
 | `confirmed_answered` | Answered by someone at the firm |
+| `never_rang` | Ended at the phone system before any person's phone was offered it (`ended_before_ringing`). Not a missed call: kept, listed under **Never rang**, in no missed count. It can be marked "No callback needed" (a spam number), never "handled" |
 | `resolved` | Proven unanswered, or no recorded outcome, and since dealt with: a connected callback to the number, a later answered call from it, marked handled (or cleared), or no callback needed |
-| `confirmed_unanswered` | Proven not answered by anyone (not answered, caller hung up, ended before ringing, voicemail) and still open: **Needs attention** |
+| `confirmed_unanswered` | Proven not answered by anyone (not answered, caller hung up, voicemail) and still open: **Needs attention** |
 | `review` | No recorded outcome (`unknown`) and still open: **Check if they still need help** |
 
 The list's SQL (`needs_attention`, `needs_review`) is the same rules, and the
@@ -112,7 +113,8 @@ with no recorded outcome*; the confirmation counts calls and callers.
 | `kpis.openCalls`, `counts.attention` | The unanswered calls behind them (attempts) |
 | `kpis.review` | Review-group episodes; in no other count |
 | Handled today, Handled tab | Calls, each counted on its own: a caller with three calls marked handled counts three. The Handled tab lists calls, and the KPI opens it, so the two agree |
-| Missed, Voicemail, Not called back, per-person "not answered by them" | Calls, exactly as before episodes. A call with no recorded outcome is never in them |
+| Missed, Voicemail, Not called back, per-person "not answered by them" | Calls, exactly as before episodes. A call with no recorded outcome, or one that never rang, is never in them |
+| Never rang tab, `counts.never_rang` | Calls that ended at the phone system before any phone was offered them: the last 90 days on the tab, the chosen range under All calls. In no other count, and the tab carries no badge (a growing number would read as work waiting). A number marked "No callback needed" leaves the list |
 
 ## Calling from the portal (RingOut)
 
@@ -190,7 +192,7 @@ call log".
 | Name only | RingCentral's caller ID, when it is a name |
 | Unknown caller · City, ST | No match; the carrier sent a location instead of a name |
 | Private number | The caller withheld their number |
-| Answered / Not answered / Caller hung up / Voicemail / Not confirmed | What RingCentral's own evidence proves about the call, never guessed from its result, the duration, or a step that is missing (`docs/ringcentral-call-classification.md`). **Not confirmed** is never counted as missed |
+| Answered / Not answered / Caller hung up / Never rang / Voicemail / Not confirmed | What RingCentral's own evidence proves about the call, never guessed from its result, the duration, or a step that is missing (`docs/ringcentral-call-classification.md`). **Not confirmed** and **Never rang** are never counted as missed |
 | Offered to … · no answer | The people a RingCentral step shows the call reaching, with what that step says happened. Search finds a call by their name |
 | Details and evidence | Every step RingCentral recorded, in order: where it went (person, queue, IVR, forwarded phone ending in 4 digits), RingCentral's result, its reason and what RingCentral documents that reason to mean, and the length. Also RingCentral's own result for the call, kept apart from the portal's reading |
 | Offered to: *person* | Only the calls a step proves were offered to that person, with how many they answered and how many they did not. Nobody is charged with a call someone else answered |
@@ -210,7 +212,7 @@ the legacy staff role do not have it; grant it to one account with
 
 | Route | |
 |---|---|
-| `GET /api/calls?from&to&outcome&q&limit` | `outcome`: all, answered, missed, voicemail, unanswered, outgoing, not_returned, excluded. Returns calls, counts, connection and import status. |
+| `GET /api/calls?from&to&outcome&q&limit` | `outcome`: all, answered, missed, voicemail, unanswered, never_rang, outgoing, not_returned, excluded. Returns calls, counts, connection and import status. |
 | `POST /api/calls/:id/exclusion` | `{ reason, note, scope }`: mark a missed call or voicemail as needing no callback. `reason`: verification, staff_test, spam, other (note required); `scope`: call or number. `calls.exclude`. |
 | `DELETE /api/calls/:id/exclusion` | Count it again: removes the call's mark and its number's, if any. `calls.exclude`. |
 | `GET /api/calls?outcome=attention` | Also returns `episodes` (one per caller: `id`, `attempts`, `firstAt`, `lastAt`, `callbackAttempts`, `callIds`, `latestCallId`, `attentionGroup`, `offeredTo`), `review` (the review group's episodes) and `reviewCalls`. `calls` and `counts` stay per call. |

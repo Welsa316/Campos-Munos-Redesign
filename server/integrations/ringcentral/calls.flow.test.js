@@ -347,11 +347,11 @@ test('RingCentral call log', { skip: SKIP }, async (t) => {
     assert.equal(byId(calls, '2026-10-30T15:00:00Z').systemOnly, null)
     assert.equal(byId(calls, '2026-10-30T19:00:00Z').classification, 'caller_hung_up')
     assert.deepEqual(r.json.counts, {
-      incoming: 6, answered: 1, missed: 2, hung_up: 1, ended: 0, voicemail: 1, unconfirmed: 1, system: 0, outgoing: 1, not_returned: 2, excluded: 0, attention: 2, handled: 1,
+      incoming: 6, answered: 1, missed: 2, hung_up: 1, never_rang: 0, voicemail: 1, unconfirmed: 1, system: 0, outgoing: 1, not_returned: 2, excluded: 0, attention: 2, handled: 1,
     })
     assert.deepEqual(calls.map((c) => c.startedAt), [...calls.map((c) => c.startedAt)].sort().reverse(), 'newest first')
     // The page takes its vocabulary from here instead of keeping copies.
-    assert.deepEqual(r.json.unansweredClasses, ['not_answered', 'caller_hung_up', 'ended_before_ringing', 'voicemail'])
+    assert.deepEqual(r.json.unansweredClasses, ['not_answered', 'caller_hung_up', 'voicemail'])
     assert.ok(r.json.outcomeFilters.includes('unconfirmed') && r.json.outcomeFilters.includes('not_returned'))
   })
 
@@ -908,7 +908,10 @@ test('RingCentral call log', { skip: SKIP }, async (t) => {
     const l = await list()
     const g = byId(l.json.calls, '2026-10-30T22:30:00Z')
     assert.equal(g.classification, 'ended_before_ringing')
-    assert.equal(l.json.counts.ended, 1)
+    assert.equal(l.json.counts.never_rang, 1)
+    // It never rang: kept in the log, but nobody's missed call.
+    assert.equal(g.neverRang, true)
+    assert.equal(g.needsAttention, false)
     const ev = await call('GET', `/api/calls/${g.id}/evidence`)
     assert.equal(ev.json.live.events, 5)
     assert.equal(ev.json.live.complete, true)
@@ -953,6 +956,11 @@ test('RingCentral call log', { skip: SKIP }, async (t) => {
       after = byId((await list()).json.calls, '2026-10-30T22:40:00Z')
     }
     assert.equal(after.stage, 'before_ringing', 'read again when its events arrived')
+    // Seen to its end with nobody rung, the hang-up is no longer a missed call.
+    assert.equal(after.classification, 'ended_before_ringing')
+    assert.equal(after.neverRang, true)
+    assert.equal(before.needsAttention, true, 'until then it was an unanswered call waiting for a call back')
+    assert.equal(after.needsAttention, false)
     assert.deepEqual((await db.query(`SELECT DISTINCT classifier_version AS v FROM rc_calls WHERE call_key = 'ts-greeting'`)).rows, [{ v: 1 }], 'only the call the event was about')
 
     // Daily check: renewed a month before it would expire.

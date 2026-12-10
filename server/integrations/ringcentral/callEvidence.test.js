@@ -6,7 +6,7 @@
 // duration, or a leg that is missing.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { classifyCall, sanitizeRecord, UNANSWERED_CLASSES } from './callEvidence.js'
+import { classifyCall, sanitizeRecord, UNANSWERED_CLASSES, NEVER_RANG_CLASS } from './callEvidence.js'
 
 const dir = (entries, available = true) => ({
   available,
@@ -439,13 +439,33 @@ test('live: caller hung up while Yoletty’s phone rang: hung up, stage while ri
   assert.equal(c.live.parties.find((p) => p.extensionId === '9101').rang.seconds, 18)
 })
 
-test('live: caller hung up and no phone was ever rung: stage before ringing', () => {
-  const c = withLive(record([leg(0, LINE, null, { master: true }), leg(0, QUEUE, null, { result: 'Missed' })], { reason: 'Hang Up', result: 'Missed', duration: 3 }), [
-    ev(1, 0, P.queue, 'Setup'), ev(2, 3, P.queue, 'Disconnected'),
-  ])
-  assert.equal(c.classification, 'caller_hung_up')
+test('live: caller hung up and no phone was ever rung: it never rang, not a missed call', () => {
+  const hungUp = record([leg(0, LINE, null, { master: true }), leg(0, QUEUE, null, { result: 'Missed' })], { reason: 'Hang Up', result: 'Missed', duration: 3 })
+  const c = withLive(hungUp, [ev(1, 0, P.queue, 'Setup'), ev(2, 3, P.queue, 'Disconnected')])
+  // The same reading as a call that ended at the greeting with no hang-up
+  // recorded: nobody's phone was offered it, so nobody could have answered.
+  assert.equal(c.classification, NEVER_RANG_CLASS)
   assert.equal(c.stage, 'before_ringing')
+  assert.ok(!UNANSWERED_CLASSES.includes(c.classification), 'never counted as unanswered')
+  assert.deepEqual(c.notAnsweredBy, [])
+  assert.deepEqual(c.offeredTo, [])
   assert.ok(!c.gaps.includes('alerting_unknown'))
+  // What RingCentral said is kept: the hang-up, and that nobody was rung.
+  assert.deepEqual(c.facts.map((f) => f.code), ['caller_hung_up', 'ended_before_ringing'])
+
+  // The same hang-up without the live events to its end proves nothing about
+  // ringing: it stays a hang-up, an unanswered call.
+  const unseen = withLive(hungUp, [ev(1, 0, P.queue, 'Setup')])
+  assert.equal(unseen.classification, 'caller_hung_up')
+  assert.equal(unseen.stage, null)
+  assert.ok(unseen.gaps.includes('alerting_unknown'))
+  assert.equal(classify(hungUp).classification, 'caller_hung_up')
+})
+
+test('never rang is its own reading, outside the unanswered classes', () => {
+  assert.equal(NEVER_RANG_CLASS, 'ended_before_ringing')
+  assert.deepEqual([...UNANSWERED_CLASSES], ['not_answered', 'caller_hung_up', 'voicemail'])
+  assert.ok(CLASSIFICATIONS.includes(NEVER_RANG_CLASS))
 })
 
 test('live: RingCentral’s missedCall flag alone never charges anyone', () => {

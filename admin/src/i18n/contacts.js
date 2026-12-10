@@ -24,7 +24,7 @@ export const CONTACTS = {
     // How an incoming call ended, lower case inside "Incoming call, …".
     'class.not_answered': 'not answered',
     'class.caller_hung_up': 'caller hung up',
-    'class.ended_before_ringing': 'ended before anyone was rung',
+    'class.ended_before_ringing': 'never rang',
     'class.voicemail': 'voicemail',
     'class.system': 'handled by the phone system',
     'class.unknown': 'not confirmed',
@@ -110,7 +110,7 @@ export const CONTACTS = {
     'line.other': 'Actividad',
     'class.not_answered': 'no contestada',
     'class.caller_hung_up': 'la persona colgó',
-    'class.ended_before_ringing': 'terminó antes de que sonara',
+    'class.ended_before_ringing': 'no sonó',
     'class.voicemail': 'buzón de voz',
     'class.system': 'atendida por el sistema telefónico',
     'class.unknown': 'sin confirmar',
