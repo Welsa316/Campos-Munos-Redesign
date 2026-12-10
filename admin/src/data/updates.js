@@ -24,7 +24,7 @@ export const SECTIONS = {
 export const UPDATES = [
   {
     id: 'inbox-switches-at-once',
-    at: '2026-12-09T02:11:00Z',
+    at: '2026-12-10T05:32:00Z',
     section: 'messages',
     any: ['crm.view', 'whatsapp.view', 'sms.view'],
     title: 'The Inbox changes channel without a wait',
