@@ -9,7 +9,7 @@
 // whatsapp/inbox.js, sms/inbox.js); this only lists. An account sees the
 // channels it may read: crm.view, whatsapp.view, sms.view.
 import { listConversations as listWhatsApp, foldText, MAX_SEARCH_LENGTH } from '../whatsapp/inbox.js'
-import { listSmsConversations, smsWaiting } from '../sms/inbox.js'
+import { listSmsConversations, smsNamesOnFile, smsWaiting } from '../sms/inbox.js'
 import { hiddenSql } from '../whatsapp/hiddenSql.js'
 import { phoneKey } from '../utils/phone.js'
 
@@ -140,17 +140,30 @@ export async function listInbox(db, { channels: allowed = CHANNELS, view = 'open
   }
   // One more than asked from each: whether anything older exists.
   const opts = (channel) => ({ view: v, accountId, q, before: cursorFor(channel), limit: max + 1, now, labelId, leadStatus, consultationType })
+  // The database is asked in two rounds, each sent all at once, because
+  // every wait on it is felt in the page: first the channels' lists, then
+  // what the rows of this page need (the texts' names on file, and the
+  // other channels each number is on).
   const lists = await Promise.all([
     channels.includes('web') ? listLeads(db, opts('web')) : [],
     channels.includes('whatsapp') ? listWhatsAppRows(db, opts('whatsapp')) : [],
-    channels.includes('sms') ? listSmsConversations(db, opts('sms')).then((rows) => rows.map(chatRow('sms'))) : [],
+    channels.includes('sms') ? listSmsConversations(db, { ...opts('sms'), named: false }).then((rows) => rows.map(chatRow('sms'))) : [],
   ])
   const at = (r) => new Date(r.at).getTime()
   const all = lists.flat().sort((a, b) => at(b) - at(a) || ORDER.indexOf(a.channel) - ORDER.indexOf(b.channel) || b.id - a.id)
   const rows = all.slice(0, max)
-  await addOtherChannels(db, rows, allowed)
+  await Promise.all([addOtherChannels(db, rows, allowed), nameTexts(db, rows)])
   const last = rows[rows.length - 1]
   return { rows, next: all.length > max && last ? { before: new Date(last.at).toISOString(), key: last.key } : null }
+}
+
+// A text conversation with no name saved on it takes the name on file for
+// its number: a client's, else the lead's.
+async function nameTexts(db, rows) {
+  const texts = rows.filter((r) => r.channel === 'sms' && !r.name)
+  if (!texts.length) return
+  const names = await smsNamesOnFile(db, texts.map((r) => r.phoneKey))
+  for (const r of texts) r.name = names.get(r.phoneKey) ?? null
 }
 
 // The other channels the same number has a conversation on, among those the
@@ -159,25 +172,21 @@ async function addOtherChannels(db, rows, channels) {
   const keys = [...new Set(rows.map((r) => r.phoneKey).filter(Boolean))]
   for (const r of rows) r.also = []
   if (!keys.length) return
-  const found = []
-  if (channels.includes('whatsapp')) {
-    found.push(...(await db.query(
+  // Asked together: one wait on the database, not one per channel.
+  const found = (await Promise.all([
+    channels.includes('whatsapp') && db.query(
       `SELECT 'whatsapp' AS channel, c.id, cm_phone_key(c.wa_id) AS key FROM wa_conversations c WHERE cm_phone_key(c.wa_id) = ANY($1) AND NOT ${hiddenSql('c.wa_id')}`, [keys]
-    )).rows)
-  }
-  if (channels.includes('sms')) {
-    found.push(...(await db.query(
+    ),
+    channels.includes('sms') && db.query(
       `SELECT 'sms' AS channel, c.id, c.phone_key AS key FROM sms_conversations c WHERE c.phone_key = ANY($1) AND NOT ${hiddenSql('c.number')}
           AND EXISTS (SELECT 1 FROM sms_messages m WHERE m.conversation_id = c.id)`, [keys]
-    )).rows)
-  }
-  if (channels.includes('web')) {
+    ),
     // The newest website message from that number.
-    found.push(...(await db.query(
+    channels.includes('web') && db.query(
       `SELECT DISTINCT ON (cm_phone_key(s.phone)) 'web' AS channel, s.id, cm_phone_key(s.phone) AS key FROM submissions s
         WHERE cm_phone_key(s.phone) = ANY($1) ORDER BY cm_phone_key(s.phone), s.created_at DESC`, [keys]
-    )).rows)
-  }
+    ),
+  ])).flatMap((r) => (r ? r.rows : []))
   for (const r of rows) {
     if (!r.phoneKey) continue
     r.also = found.filter((f) => f.key === r.phoneKey && f.channel !== r.channel).map((f) => ({ channel: f.channel, id: Number(f.id) }))

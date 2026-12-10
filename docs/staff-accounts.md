@@ -410,6 +410,20 @@ its own; its old address (`/whatsapp/<id>`) opens the chat in the inbox.
   status filter and the CSV export are for website messages only.
 - Opening a row shows that channel's own conversation, with that channel's
   rules: the sections below.
+- **Changing a filter shows the new list at once**, before the server
+  answers (`admin/src/modules/inbox/listCache.js`): the page as it was last
+  read, with its top put right from the list on screen; else the rows on
+  screen that belong in the new list (which are exactly its top); else a
+  spinner, never another list's conversations. The server is asked every
+  time and its answer replaces what was shown. Once the full list is up,
+  each channel's own list is read quietly behind it, so the first switch has
+  no wait either.
+- **A page of the list waits on the database twice** however many channels
+  it reads: the channels' lists together, then what the listed rows need
+  (texts' names on file, the other channels each number is on). The waiting
+  counts wait once. Each wait is a full trip to the database, so queries
+  that do not depend on each other are sent together; `server/smsInbox.test.js`
+  counts the trips and fails if one is added.
 - Addresses: `/inbox?lead=<id>`, `/inbox?wa=<id>`, `/inbox?sms=<id>`.
 
 ### Text messages (SMS)

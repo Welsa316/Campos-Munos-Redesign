@@ -464,6 +464,55 @@ test('views and search work across channels, and search words never ride in the 
   assert.deepEqual(viaAddress.map((r) => r.key), (await call('GET', '/api/inbox')).json.rows.map((r) => r.key))
 })
 
+// The database is a trip away from the API, and every trip is paid for in
+// full: queries sent together cost one, queries sent one after another cost
+// one each. This counts the trips a piece of work waits through.
+function countingTrips(pool) {
+  const sent = []
+  let finished = 0
+  return {
+    query: async (...args) => {
+      const q = { after: finished, end: null }
+      sent.push(q)
+      try { return await pool.query(...args) } finally { q.end = ++finished }
+    },
+    // The longest run of queries each sent only once the one before had answered.
+    trips() {
+      const depth = new Map()
+      for (const q of [...sent].sort((a, b) => a.end - b.end)) {
+        depth.set(q, 1 + Math.max(0, ...sent.filter((p) => p.end !== null && p.end <= q.after).map((p) => depth.get(p) || 0)))
+      }
+      return Math.max(0, ...depth.values())
+    },
+    count: () => sent.length,
+  }
+}
+
+test('a page of the inbox waits on the database twice, and its counts once, however many channels it reads', { skip: SKIP }, async () => {
+  const { listInbox, inboxWaiting } = await import('./inbox/list.js')
+  const now = new Date(clock.t)
+  const page = countingTrips(db)
+  const listed = await listInbox(page, { accountId: ids.front, now })
+  // The page this is about: every channel on it, names looked up, other channels named.
+  assert.deepEqual([...new Set(listed.rows.map((r) => r.channel))].sort(), ['sms', 'web', 'whatsapp'])
+  assert.ok(listed.rows.some((r) => r.channel === 'sms' && r.name === 'Rosa Núñez'), 'a text is still named from the lead on file')
+  assert.ok(listed.rows.some((r) => r.also.length > 0))
+  assert.ok(page.count() >= 6, `the page is several queries (${page.count()})`)
+  assert.equal(page.trips(), 2, 'the lists together, then what the listed rows need')
+  // The same page over HTTP is the same rows: nothing was lost to the reordering.
+  assert.deepEqual((await call('GET', '/api/inbox')).json.rows.map((r) => [r.key, r.name, r.also.length]), listed.rows.map((r) => [r.key, r.name, r.also.length]))
+
+  for (const channel of ['web', 'whatsapp', 'sms']) {
+    const one = countingTrips(db)
+    const rows = (await listInbox(one, { channels: [channel], accountId: ids.front, now })).rows
+    assert.ok(rows.length > 0 && one.trips() <= 2, `${channel}: ${one.trips()} trips`)
+  }
+  const counts = countingTrips(db)
+  const waiting = await inboxWaiting(counts, { now })
+  assert.deepEqual(Object.keys(waiting).sort(), ['sms', 'web', 'whatsapp'])
+  assert.equal(counts.trips(), 1)
+})
+
 // --- RingCentral's side, without the network ---------------------------------------------
 
 test('texts are read from RingCentral one conversation at a time: a text to several people is left out', async () => {
