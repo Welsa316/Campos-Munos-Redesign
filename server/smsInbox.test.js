@@ -106,6 +106,8 @@ before(async () => {
   const cookieParser = (await import('cookie-parser')).default
   const { createSmsRouter } = await import('./routes/sms.js')
   const { createInboxRouter } = await import('./routes/inbox.js')
+  const { createContactsRouter } = await import('./routes/contacts.js')
+  const { createWhatsappInboxRouter } = await import('./routes/whatsappInbox.js')
   const app = express()
   app.use(cookieParser())
   app.use(express.json())
@@ -116,6 +118,8 @@ before(async () => {
   app.use('/api/inbox', createInboxRouter({ env: { SMS_INBOX_ENABLED: 'true' }, now }))
   // As production is until an administrator switches reading on.
   app.use('/api/inbox-off', createInboxRouter({ env: {}, now }))
+  app.use('/api/contacts', createContactsRouter({ db }))
+  app.use('/api/whatsapp', createWhatsappInboxRouter({ env: {}, now }))
   server = app.listen(0)
   await new Promise((r) => server.once('listening', r))
   base = `http://127.0.0.1:${server.address().port}`
@@ -511,6 +515,113 @@ test('a page of the inbox waits on the database twice, and its counts once, howe
   const waiting = await inboxWaiting(counts, { now })
   assert.deepEqual(Object.keys(waiting).sort(), ['sms', 'web', 'whatsapp'])
   assert.equal(counts.trips(), 1)
+})
+
+// --- a name for a number, and chats marked read ------------------------------------------
+
+const waChat = async (phone, body, at, name = 'Perfil de WhatsApp') => {
+  const { recordEvent } = await import('./db/whatsappEvents.js')
+  await recordEvent({
+    key: `message:wamid.${phone}.${at.getTime()}`, kind: 'message', messageId: `wamid.${phone}.${at.getTime()}`, status: null, from: phone, contactName: name, recipient: null,
+    messageType: 'text', phoneNumber: null, phoneNumberId: null, displayPhoneNumber: null, wabaId: null, timestamp: at, raw: { text: { body } },
+  })
+  return Number((await db.query('SELECT id FROM wa_conversations WHERE wa_id = $1', [phone])).rows[0].id)
+}
+const callFrom = async (number, at) => Number((await db.query(
+  `INSERT INTO rc_calls (rc_record_id, direction, started_at, outcome, classification, classifier_version, scope, counterpart_number, counterpart_key, is_primary, caller_id_name)
+   VALUES ($1, 'inbound', $2, 'missed', 'not_answered', 99, 'account', $3, cm_phone_key($3), TRUE, 'WIRELESS CALLER') RETURNING id`,
+  [`rec-${number}-${at.getTime()}`, at, number]
+)).rows[0].id)
+
+test('a name saved for a number shows on its texts, its WhatsApp chat and its calls, from wherever it was saved', { skip: SKIP }, async () => {
+  const { getCall } = await import('./integrations/ringcentral/callLog.js')
+  const number = '+15045550170'
+  tick()
+  stored('in', number, 'Buenas, soy yo otra vez', minutesAgo(1))
+  await sync()
+  const smsId = await convId(number)
+  const waId = await waChat('15045550170', 'Hola', minutesAgo(2), 'Mami')
+  const callId = await callFrom(number, minutesAgo(3))
+  // Before: each channel names the number its own way.
+  assert.notEqual((await getCall(db, callId)).nameSource, 'saved')
+  assert.equal((await call('GET', `/api/whatsapp/conversations/${waId}`)).json.savedName, null)
+
+  // Saved once, on the text conversation.
+  assert.equal((await call('PUT', `/api/sms/conversations/${smsId}/name`, { body: { name: '  Elena   Ruiz ' } })).json.savedName, 'Elena Ruiz')
+  assert.equal((await thread(number)).savedName, 'Elena Ruiz')
+  assert.equal((await call('GET', `/api/whatsapp/conversations/${waId}`)).json.savedName, 'Elena Ruiz', 'the WhatsApp chat of the same number')
+  const shown = await getCall(db, callId)
+  assert.deepEqual([shown.name, shown.nameSource, shown.savedName], ['Elena Ruiz', 'saved', 'Elena Ruiz'], 'and its calls, before the carrier name')
+  const rows = (await call('GET', '/api/inbox')).json.rows.filter((r) => r.phoneKey === '5045550170')
+  assert.deepEqual(rows.map((r) => [r.channel, r.name]).sort(), [['sms', 'Elena Ruiz'], ['whatsapp', 'Elena Ruiz']])
+
+  // Changed from a call: everywhere follows.
+  assert.equal((await call('PUT', '/api/contacts/name', { body: { callId, name: 'Elena Ruiz (hermana de Ana)' } })).json.savedName, 'Elena Ruiz (hermana de Ana)')
+  assert.equal((await thread(number)).savedName, 'Elena Ruiz (hermana de Ana)')
+  assert.equal((await call('GET', `/api/whatsapp/conversations/${waId}`)).json.savedName, 'Elena Ruiz (hermana de Ana)')
+
+  // Cleared from WhatsApp: gone from all three.
+  await call('PUT', `/api/whatsapp/conversations/${waId}/name`, { body: { name: '' } })
+  assert.equal((await thread(number)).savedName, null)
+  assert.equal((await getCall(db, callId)).nameSource === 'saved', false)
+
+  // Only accounts that work calls may name a caller from a call; a withheld number has nothing to name.
+  assert.equal((await call('PUT', '/api/contacts/name', { body: { callId, name: 'X' }, cookie: cookies.para })).status, 403)
+  const withheld = Number((await db.query(
+    `INSERT INTO rc_calls (rc_record_id, direction, started_at, outcome, classification, classifier_version, scope, counterpart_number, counterpart_key, is_primary)
+     VALUES ('rec-withheld-name', 'inbound', $1, 'missed', 'not_answered', 99, 'account', '', '', TRUE) RETURNING id`, [minutesAgo(1)]
+  )).rows[0].id)
+  assert.equal((await call('PUT', '/api/contacts/name', { body: { callId: withheld, name: 'Alguien' } })).status, 400)
+  assert.equal((await call('PUT', '/api/contacts/name', { body: { callId, name: 'x'.repeat(81) } })).status, 400)
+  // The name stays out of the activity log.
+  const logged = (await db.query(`SELECT details::text FROM billing_audit_events WHERE action LIKE '%.name_saved'`)).rows.map((r) => r.details).join(' ')
+  assert.ok(!logged.includes('Elena'))
+})
+
+test('names saved on chats before names were shared are kept, and the move happens once', { skip: SKIP }, async () => {
+  const waId = await waChat('15045550172', 'Hola', minutesAgo(1))
+  // As a chat's name was stored until now: on the chat itself.
+  await db.query(`UPDATE wa_conversations SET saved_name = 'Don Tomás', saved_name_by = $2, saved_name_at = $3 WHERE id = $1`, [waId, ids.front, clock.t])
+  const migrate = () => execFileSync(process.execPath, [join(__dirname, 'db', 'migrate.js')], { env: { ...process.env, DATABASE_URL: URL_, LOG_LEVEL: 'silent' }, stdio: 'pipe' })
+  migrate()
+  assert.equal((await call('GET', `/api/whatsapp/conversations/${waId}`)).json.savedName, 'Don Tomás')
+  assert.equal((await db.query('SELECT saved_name FROM wa_conversations WHERE id = $1', [waId])).rows[0].saved_name, null, 'moved, not copied')
+  // Cleared afterwards, it stays cleared through the next deploy.
+  await call('PUT', `/api/whatsapp/conversations/${waId}/name`, { body: { name: '' } })
+  migrate()
+  assert.equal((await call('GET', `/api/whatsapp/conversations/${waId}`)).json.savedName, null)
+})
+
+test('a chat marked read stops waiting until the person writes again', { skip: SKIP }, async () => {
+  const number = '+15045550171'
+  tick()
+  stored('in', number, 'Necesito ayuda', minutesAgo(1))
+  await sync()
+  const smsId = await convId(number)
+  const waId = await waChat('15045550171', 'Hola, ¿están abiertos?', minutesAgo(1))
+  const waitingRow = async (channel, id) => (await call('GET', '/api/inbox')).json.rows.find((r) => r.channel === channel && r.id === id)?.waiting
+  assert.equal(await waitingRow('sms', smsId), true)
+  assert.equal(await waitingRow('whatsapp', waId), true)
+  const before = (await call('GET', '/api/inbox/waiting')).json
+
+  // What marking the imported history read does: read through now.
+  await db.query('UPDATE sms_conversations SET read_through = $2 WHERE id = $1', [smsId, clock.t])
+  await db.query('UPDATE wa_conversations SET read_through = $2 WHERE id = $1', [waId, clock.t])
+  assert.equal(await waitingRow('sms', smsId), false)
+  assert.equal(await waitingRow('whatsapp', waId), false)
+  const after = (await call('GET', '/api/inbox/waiting')).json
+  assert.deepEqual([after.sms, after.whatsapp], [before.sms - 1, before.whatsapp - 1], 'the counts drop by those two')
+  assert.ok(!(await call('GET', '/api/inbox?view=unread')).json.rows.some((r) => r.id === smsId && r.channel === 'sms'))
+  // Still open, still in the inbox: read, not closed.
+  assert.equal((await thread(number)).status, 'open')
+
+  // They write again: waiting again.
+  tick()
+  stored('in', number, '¿Me pueden llamar?', minutesAgo(0))
+  await sync()
+  await waChat('15045550171', 'Sigo esperando', new Date(clock.t))
+  assert.equal(await waitingRow('sms', smsId), true)
+  assert.equal(await waitingRow('whatsapp', waId), true)
 })
 
 // --- RingCentral's side, without the network ---------------------------------------------

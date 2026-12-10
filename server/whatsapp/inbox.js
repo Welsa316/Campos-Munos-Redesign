@@ -25,6 +25,7 @@ import { displayName, accountsWith } from '../auth/account.js'
 import inTransaction from '../db/transaction.js'
 import { hiddenSql, firmNumberSql, waKeySql } from './hiddenSql.js'
 import { mediaJson } from './media.js'
+import { savedNameSql } from '../contacts/names.js'
 import { MAX_CAPTION_LENGTH } from '../billing/providers/whatsapp/meta.js'
 
 export const WINDOW_HOURS = 24
@@ -77,6 +78,16 @@ function snippetAround(body, folded) {
   return `${start > 0 ? '…' : ''}${text.slice(start, at + folded.length + 80)}`
 }
 
+/**
+ * Is someone owed an answer? The person wrote last, the conversation is
+ * open, and that was after the chat was last marked read (read_through).
+ * Shared with the text inbox.
+ */
+export function waiting(lastDirection, status, lastAt, readThrough) {
+  if (lastDirection !== 'in' || status !== 'open') return false
+  return !readThrough || new Date(lastAt).getTime() > new Date(readThrough).getTime()
+}
+
 // Every number that has written to the firm has a conversation row, created
 // when its first message is stored (db/whatsappEvents.js). Listing only reads.
 // A number kept out of the portal (hiddenSql.js) can still have a row from
@@ -117,7 +128,7 @@ export async function listConversations(db, { view = 'open', accountId, q = '', 
     // may report them (phoneVariants is its own inverse).
     const namedPhones = [...namesByPhone].filter(([, names]) => names.some((n) => foldText(n).includes(folded))).flatMap(([phone]) => phoneVariants(phone))
     filters.push(`(
-      ${FOLD_SQL("COALESCE(c.saved_name, '')")} LIKE ${like}
+      ${FOLD_SQL(`COALESCE(${savedNameSql('cm_phone_key(c.wa_id)')}, '')`)} LIKE ${like}
       OR c.wa_id = ANY(${param(namedPhones)})
       ${digits.length >= 3 ? `OR c.wa_id LIKE ${param(`%${digits}%`)}` : ''}
       OR EXISTS (SELECT 1 FROM whatsapp_events e WHERE e.from_wa_id = c.wa_id AND e.deleted_at IS NULL
@@ -149,7 +160,7 @@ export async function listConversations(db, { view = 'open', accountId, q = '', 
        SELECT DISTINCT ON (conversation_id) conversation_id, at, direction, body, message_type
          FROM timeline ORDER BY conversation_id, at DESC
      )
-     SELECT c.id, c.wa_id, c.status, c.assigned_to, c.saved_name, ${NAME_SQL('u')} AS assigned_name,
+     SELECT c.id, c.wa_id, c.status, c.assigned_to, c.read_through, ${savedNameSql('cm_phone_key(c.wa_id)')} AS saved_name, ${NAME_SQL('u')} AS assigned_name,
             l.at AS last_at, l.direction AS last_direction, LEFT(l.body, 140) AS preview, l.message_type AS last_type,
             (SELECT MAX(t.at) FROM timeline t WHERE t.conversation_id = c.id AND t.direction = 'in') AS last_in_at,
             ${matchSql} AS match_body, ${LABELS_SQL} AS labels,
@@ -180,8 +191,8 @@ export async function listConversations(db, { view = 'open', accountId, q = '', 
     previewType: r.preview == null && r.last_type && r.last_type !== 'text' ? r.last_type : null,
     // Search: the words around the match, when a message is what matched.
     match: r.match_body ? snippetAround(r.match_body, folded) : null,
-    // The client spoke last: someone owes them an answer.
-    needsReply: r.last_direction === 'in' && r.status === 'open',
+    // The client spoke last, after anyone marked the chat read: someone owes them an answer.
+    needsReply: waiting(r.last_direction, r.status, r.last_at, r.read_through),
     // The client wrote in the last 24 hours, so WhatsApp lets the firm
     // write. (Sending checks again, and checks consent.)
     windowOpen: Boolean(r.last_in_at && now.getTime() - new Date(r.last_in_at).getTime() < windowMs),
@@ -189,7 +200,7 @@ export async function listConversations(db, { view = 'open', accountId, q = '', 
 }
 
 async function loadConversation(db, id) {
-  const c = (await db.query(`SELECT c.*, ${hiddenSql('c.wa_id')} AS hidden FROM wa_conversations c WHERE c.id = $1`, [id])).rows[0]
+  const c = (await db.query(`SELECT c.*, ${savedNameSql('cm_phone_key(c.wa_id)')} AS shared_name, ${hiddenSql('c.wa_id')} AS hidden FROM wa_conversations c WHERE c.id = $1`, [id])).rows[0]
   if (!c || c.hidden) throw new InboxError('Conversation not found', 404, 'not_found')
   return c
 }
@@ -318,7 +329,7 @@ export async function getConversation(db, id, { canSeeBilling = false, env = pro
     phone: c.wa_id,
     profileName: profile.rows[0]?.contact_name ?? null,
     // The name staff saved for this number, when they have.
-    savedName: c.saved_name ?? null,
+    savedName: c.shared_name ?? null,
     labels: labels.rows,
     status: c.status,
     assignee,

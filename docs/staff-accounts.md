@@ -424,6 +424,22 @@ its own; its old address (`/whatsapp/<id>`) opens the chat in the inbox.
   counts wait once. Each wait is a full trip to the database, so queries
   that do not depend on each other are sent together; `server/smsInbox.test.js`
   counts the trips and fails if one is added.
+- **A name for a number** (`server/contacts/names.js`, table
+  `contact_names`): staff save it from a WhatsApp chat (`whatsapp.manage`), a
+  text conversation (`sms.manage`) or a call card (`calls.exclude`, the pen
+  beside the caller's name), and it is the number's, so the same number's
+  WhatsApp chat, texts and calls all show it, before a client's name on
+  file, a lead's name or what the carrier sends. Calls search finds it.
+  Clearing it from any of them clears it everywhere. Names saved per chat
+  before December 2026 were moved into it on the first deploy. The name
+  itself stays out of the activity log.
+- **Read up to a moment** (`read_through` on `wa_conversations` and
+  `sms_conversations`): a chat whose person last wrote no later than that is
+  not waiting, though nobody replied, and stays open. A new message from them
+  makes it waiting again. It was set once, when the history copied in with
+  texts and WhatsApp was marked read so the Waiting counts started at zero;
+  the portal has no button for it (closing a chat or replying already stops
+  it waiting).
 - Addresses: `/inbox?lead=<id>`, `/inbox?wa=<id>`, `/inbox?sms=<id>`.
 
 ### Text messages (SMS)
@@ -511,7 +527,11 @@ not be retrieved"; one over 16 MB is never copied and says so. Until a file
 is copied its message says it is on its way.
 
 A file is served only with the message it belongs to and only to a signed-in
-account that may read WhatsApp. Photos, audio, video and PDFs are shown or
+account that may read WhatsApp. The portal fetches it with the session and
+shows it from memory (a `blob:` address), so the portal host's security
+header must allow `blob:` for images and media (`admin/server.js`); without
+it every photo shows as a broken image on the live site and in the desktop
+app, while the local dev server, which sends no such header, looks fine. Photos, audio, video and PDFs are shown or
 played in the page; anything else is handed over only as a download, so a
 file a stranger sends can never run as a page. **Deleting a message deletes
 its file; deleting a chat deletes every file in it.** Files live in Postgres
@@ -537,8 +557,9 @@ three sending rules above apply.
   are separate from the labels in the WhatsApp Business phone app, which Meta
   does not share. Clients never see them.
 - **A saved name** (`whatsapp.manage`) is shown for a number in place of the
-  client's name on file and the name set in WhatsApp. It goes with the chat
-  when the chat is deleted.
+  client's name on file and the name set in WhatsApp. It belongs to the
+  number, not the chat (see "A name for a number" under The one inbox), so
+  deleting the chat leaves it; clear it to remove it.
 - **Forwarding** (`whatsapp.send`) sends a message's text, and a copy of its
   file, to another chat as a new message from the firm; WhatsApp has no
   "forwarded" mark for businesses. The chat it goes to must meet the same

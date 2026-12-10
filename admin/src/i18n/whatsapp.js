@@ -201,7 +201,7 @@ export const WHATSAPP = {
     'name.label': 'Name for this number',
     'name.placeholder': 'Name to show for this number',
     'name.save': 'Save',
-    'name.help': 'Everyone at the firm sees this name. The client does not. Leave it empty to go back to the name from WhatsApp.',
+    'name.help': 'Everyone at the firm sees this name on this number’s WhatsApp chat, texts and calls. The client does not. Leave it empty to go back to the name from WhatsApp.',
     'name.saved': 'Name saved.',
     'name.cleared': 'Saved name removed.',
     // Forwarding a message to another chat.
@@ -410,7 +410,7 @@ export const WHATSAPP = {
     'name.label': 'Nombre para este número',
     'name.placeholder': 'Nombre que se mostrará para este número',
     'name.save': 'Guardar',
-    'name.help': 'Todos en la firma ven este nombre. El cliente no. Déjelo vacío para volver al nombre de WhatsApp.',
+    'name.help': 'Todos en la firma ven este nombre en el chat de WhatsApp, los textos y las llamadas de este número. El cliente no. Déjelo vacío para volver al nombre de WhatsApp.',
     'name.saved': 'Nombre guardado.',
     'name.cleared': 'Se quitó el nombre guardado.',
     // Reenviar un mensaje a otro chat.
