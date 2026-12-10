@@ -39,6 +39,14 @@ test('the portal host locks the page down and falls back to the SPA', async () =
   assert.match(csp, /frame-ancestors 'none'/)
   assert.match(csp, /script-src 'self'(;|$)/, 'no third-party or inline scripts')
   assert.match(csp, /connect-src 'self' https:\/\/api\.camulaw\.com/)
+  // Chat photos, voice notes and videos are fetched with the session and
+  // shown from memory (blob: addresses). A policy without blob: makes the
+  // browser refuse every one of them, and only on the real host: the dev
+  // server sends no policy at all.
+  const allowed = (directive) => (new RegExp(`(?:^|;)\\s*${directive} ([^;]*)`).exec(csp)?.[1] ?? '').split(' ')
+  assert.ok(allowed('img-src').includes('blob:'), 'a photo in a chat may be shown')
+  assert.ok(allowed('media-src').includes('blob:'), 'a voice note or video in a chat may be played')
+  assert.ok(!allowed('script-src').includes('blob:') && !allowed('default-src').includes('blob:'), 'nothing else may come from memory')
   assert.equal(page.headers.get('x-robots-tag'), 'noindex, nofollow')
   assert.equal(page.headers.get('cache-control'), 'no-store')
 
