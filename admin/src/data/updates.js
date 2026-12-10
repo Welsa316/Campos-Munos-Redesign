@@ -23,6 +23,19 @@ export const SECTIONS = {
 
 export const UPDATES = [
   {
+    id: 'voicemail-no-phone-rang',
+    at: '2026-12-10T10:00:00Z',
+    section: 'calls',
+    any: ['calls.view'],
+    title: 'Voicemails that went straight to the mailbox say so',
+    summary: 'A voicemail left without any phone ringing first (usually before or after office hours) now says "no phone rang first" in Needs attention, so it is not read as a call someone missed. It still needs a call back: the person left a message.',
+    points: [
+      'These calls went from the main line straight to the voicemail box. Nobody’s phone rang, so nobody missed them.',
+      'They stay in Needs attention because someone left a message and is waiting to hear back.',
+      'A voicemail left after someone’s phone rang still names who it rang.',
+    ],
+  },
+  {
     id: 'text-pictures',
     at: '2026-12-10T09:20:00Z',
     section: 'messages',

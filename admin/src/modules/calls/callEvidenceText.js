@@ -68,6 +68,7 @@ export function statusLine(c, lang = 'en') {
   if (cls === 'caller_hung_up' && c.stage === 'while_ringing' && (c.rang || []).length) return T('status.hung_up_while_ringing', { list: c.rang.map((p) => `${whoOf(p)}${p.seconds != null ? ` (${p.seconds}s)` : ''}`).join(', ') })
   if (cls === 'caller_hung_up') return (c.offeredTo || []).length ? T('status.hung_up_offered', { list: c.offeredTo.map(whoOf).join(', ') }) : T('status.hung_up_no_record')
   if (cls === 'ended_before_ringing') return T(c.stage === 'before_ringing' ? 'status.hung_up_before_ringing' : 'status.ended_before_ringing')
+  if (cls === 'voicemail' && c.noPhoneRang) return T('status.voicemail_no_ring')
   if (cls === 'voicemail') return (c.notAnsweredBy || []).length ? T('status.voicemail_not_answered', { list: c.notAnsweredBy.map(whoOf).join(', ') }) : T('status.voicemail')
   if (cls === 'system') return classLabel('system', lang)
   if (cls === 'unknown' && (c.gaps || []).includes('forward_answer_unconfirmed')) return T('status.unknown_forwarded')

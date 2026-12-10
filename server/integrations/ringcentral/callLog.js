@@ -16,7 +16,7 @@
 // next one picks up from the same place.
 import { getAccessToken, maintainConnection, RingCentralNotConnectedError } from './service.js'
 import { rcGet, RingCentralApiError } from './api.js'
-import { sanitizeRecord, classifyCall, CLASSIFIER_VERSION, UNANSWERED_CLASSES, NEVER_RANG_CLASS, systemOnlyPlaces } from './callEvidence.js'
+import { sanitizeRecord, classifyCall, CLASSIFIER_VERSION, UNANSWERED_CLASSES, NEVER_RANG_CLASS, systemOnlyPlaces, voicemailWithoutRinging } from './callEvidence.js'
 import { refreshDirectory, loadDirectory } from './extensionDirectory.js'
 import { loadEvents, purgeOldEvents } from './telephonyEvents.js'
 
@@ -1001,6 +1001,7 @@ export async function callEvidence(db, id) {
     answeredBy: named(ev.answeredBy || null, names),
     offeredTo: (ev.offeredTo || []).map((p) => named(p, names)),
     notAnsweredBy: (ev.notAnsweredBy || []).map((p) => named(p, names)),
+    noPhoneRang: voicemailWithoutRinging(ev),
     facts: (ev.facts || []).map((f) => ({ ...f, to: toNamed(f.to) })),
     gaps: ev.gaps || [],
     steps: (ev.steps || []).map(({ onBehalfOf: _drop, ...s }) => ({ ...s, to: toNamed(s.to) })),
@@ -1192,6 +1193,8 @@ function present(r, names = new Map(), now = new Date()) {
     gaps: ev?.gaps || [],
     // Not confirmed, and every recorded step went to the phone system: where it got to.
     systemOnly: systemOnlyPlaces(ev),
+    // A voicemail left without any phone ringing first (after hours, straight to the mailbox).
+    noPhoneRang: voicemailWithoutRinging(ev),
     // A hang-up seen live: before anyone was rung, or while someone's phone rang.
     stage: ev?.stage ?? null,
     rang: ev?.live ? ev.live.parties.filter((p) => p.person && p.rang).map((p) => named({ extensionId: p.extensionId, extension: p.extension, name: p.name, seconds: p.rang.seconds }, names)) : [],
