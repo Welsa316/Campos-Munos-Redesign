@@ -354,9 +354,11 @@ Built on `feat/whatsapp-inbox-media`. Left out, by name:
 
 Built on `feat/unified-inbox`. Left out or left behind, by name:
 
-- **Texts: pictures and files (MMS).** A text that came with one says so
-  and stays in RingCentral. Needs RingCentral's attachment download and
-  the same storage as WhatsApp files.
+- ~~**Texts: pictures and files (MMS).**~~ Built 2026-12-10
+  (`feat/sms-pictures`): incoming pictures and files are copied from
+  RingCentral into `sms_media` and show in the thread. Still left: staff
+  *sending* a picture by text (RingCentral's MMS send takes a multipart
+  request and costs more per message; nobody has asked for it yet).
 - **Texts: labels, forwarding, deleting a conversation.** WhatsApp has
   them. Deleting needs its own answer: the hidden-numbers list is shared
   with WhatsApp, so "delete and hide" on a text would also hide that
