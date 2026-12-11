@@ -105,7 +105,10 @@ Figures that are held back when the data cannot support them:
 
 ## The administrator's card
 
-Integrations → Automation → **Weekly digest**. Administrators only.
+Integrations (the plug icon) → **Automation**, the link at the top of that
+page → the **Weekly digest** card, or `admin.camulaw.com/automation`
+directly. Automation has no icon of its own in the header. Administrators
+only.
 
 - Whether it is on, who it goes to, when the next one is due, and what
   happened to the last one.

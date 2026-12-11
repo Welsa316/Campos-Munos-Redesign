@@ -11,7 +11,7 @@ export const INTEGRATIONS = {
     'page.title': 'Integrations',
     'loading': 'Loading…',
     'automation.title': 'Automation',
-    'automation.about': 'What the portal does on its own: acknowledgments, follow-ups, missed-call texts, escalation. What is on, what failed, and its settings.',
+    'automation.about': 'What the portal does on its own: acknowledgments, follow-ups, missed-call texts, escalation, and the weekly digest to Juan. What is on, what failed, and its settings.',
 
     'rc.about': 'Phone system. Connecting lets the server read call information; it changes nothing in RingCentral.',
     'rc.not_set_up': 'RingCentral is not set up on the server yet.',
@@ -92,7 +92,7 @@ export const INTEGRATIONS = {
     'page.title': 'Integraciones',
     'loading': 'Cargando…',
     'automation.title': 'Automatización',
-    'automation.about': 'Lo que el portal hace por sí solo: acuses de recibo, seguimientos, mensajes por llamada perdida, escalamiento. Qué está activado, qué falló y su configuración.',
+    'automation.about': 'Lo que el portal hace por sí solo: acuses de recibo, seguimientos, mensajes por llamada perdida, escalamiento y el resumen semanal para Juan. Qué está activado, qué falló y su configuración.',
 
     'rc.about': 'Sistema telefónico. Al conectarlo, el servidor puede leer la información de las llamadas; no cambia nada en RingCentral.',
     'rc.not_set_up': 'RingCentral aún no está configurado en el servidor.',
