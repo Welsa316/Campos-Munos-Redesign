@@ -1,10 +1,12 @@
 // Sending the weekly digest (docs/weekly-digest.md). index.js calls
 // runWeeklyDigest every few minutes; nothing here needs the portal open.
 //
-// Off unless WEEKLY_DIGEST_ENABLED is exactly 'true'. Sent once per week and
-// recipient: that row in weekly_digests is claimed before the email goes out,
-// so a second instance, a restart or a retry finds it taken, and the send
-// carries one idempotency key per week and recipient on top of that.
+// Off unless WEEKLY_DIGEST_ENABLED is exactly 'true'. It goes to each
+// recipient as their own email, with the same content: built once per run.
+// Sent once per week and recipient: that row in weekly_digests is claimed
+// before the email goes out, so a second instance, a restart or a retry
+// finds it taken, and the send carries one idempotency key per week and
+// recipient on top of that. One recipient's failure never holds up another.
 //
 // Outside production nothing is sent unless the recipient is on
 // REMINDER_EMAIL_ALLOWLIST (development: tech@camulaw.com only), so a copy of
@@ -19,7 +21,10 @@ import { weekFigures } from './figures.js'
 import { renderDigest } from './email.js'
 
 export const DIGEST_SWITCH = 'WEEKLY_DIGEST_ENABLED'
-export const DEFAULT_RECIPIENT = 'juan@camulaw.com'
+// Juan, and the office inbox (Yoletty).
+export const DEFAULT_RECIPIENTS = Object.freeze(['juan@camulaw.com', 'office@camulaw.com'])
+// More than this in WEEKLY_DIGEST_TO is a mistake, not a mailing list.
+export const MAX_RECIPIENTS = 5
 export const MAX_ATTEMPTS = 5
 // A failed send is tried again this long after it failed.
 export const RETRY_AFTER_MS = 10 * 60 * 1000
@@ -35,11 +40,15 @@ export class DigestError extends Error {
   }
 }
 
-/** Who the digest goes to: WEEKLY_DIGEST_TO, else Juan. null when the variable is set to something that is not an address. */
-export function digestRecipient(env = process.env) {
+/**
+ * Who the digest goes to: the addresses in WEEKLY_DIGEST_TO (separated by
+ * commas), else Juan and the office. Anything in the variable that is not an
+ * address is dropped, so a mistyped variable can leave nobody: [].
+ */
+export function digestRecipients(env = process.env) {
   const raw = String(env.WEEKLY_DIGEST_TO ?? '').trim().toLowerCase()
-  if (!raw) return DEFAULT_RECIPIENT
-  return looksLikeEmail(raw) ? raw : null
+  if (!raw) return [...DEFAULT_RECIPIENTS]
+  return [...new Set(raw.split(/[,;\s]+/).filter(looksLikeEmail))].slice(0, MAX_RECIPIENTS)
 }
 
 /** May this process email `address`? { ok, reason }. */
@@ -71,26 +80,44 @@ export function emailReady(env = process.env) {
 const ALREADY_ACCEPTED = /^invalid_idempotent_request/
 
 /**
- * One run. Sends the digest that is due, if there is one and nobody has
- * sent it. Returns { status, ... }:
+ * One run. Sends the digest that is due to everyone it has not gone to yet.
+ * Returns { status } when nothing could be tried:
  *   off       the switch is not 'true'
  *   not_due   it is not Friday 7:00 AM to Saturday 7:00 AM
- *   skipped   it cannot be sent from here (reason: no_recipient,
- *             not_production, not_on_allowlist, email_not_configured)
- *   already   this week's is sent, or being sent, or out of attempts
- *   sent | failed
+ *   skipped   nobody to send to, or no email set up (reason: no_recipient,
+ *             email_not_configured)
+ * otherwise { status, week, results }, one result per recipient:
+ *   skipped   this server may not email them (reason: not_production,
+ *             not_on_allowlist)
+ *   already   theirs is sent, or being sent, or out of attempts
+ *   sent | failed (with error, and final when it will not be tried again)
+ * and `status` is the run in one word: sent if any went out, else failed,
+ * else already, else skipped.
  * `now`: a fixed instant, for tests; times written to the table follow it.
  */
 export async function runWeeklyDigest(db, { env = process.env, mailer = null, now = new Date(), log = null } = {}) {
   if (!envOn(env, DIGEST_SWITCH)) return { status: 'off' }
   const due = dueDigest(now)
   if (!due) return { status: 'not_due' }
-  const recipient = digestRecipient(env)
-  const allowed = mayReceive(env, recipient)
-  if (!allowed.ok) return { status: 'skipped', reason: allowed.reason }
+  const recipients = digestRecipients(env)
+  if (!recipients.length) return { status: 'skipped', reason: 'no_recipient' }
   if (!mailer) return { status: 'skipped', reason: 'email_not_configured' }
 
   const week = due.period.key
+  // The same email for everyone, built when the first of them needs it. A
+  // failure to build it is each recipient's failure for this run.
+  let built = null
+  const email = () => (built ??= weekFigures(db, { period: due.period, now }).then((figures) => renderDigest(figures, { env })))
+  const results = []
+  for (const recipient of recipients) results.push({ recipient, ...(await sendTo(db, recipient, { env, mailer, now, week, email, log })) })
+  const status = ['sent', 'failed', 'already', 'skipped'].find((s) => results.some((r) => r.status === s))
+  return { status, week, results }
+}
+
+// One recipient's digest for the week: claim it, send it, record what happened.
+async function sendTo(db, recipient, { env, mailer, now, week, email, log }) {
+  const allowed = mayReceive(env, recipient)
+  if (!allowed.ok) return { status: 'skipped', reason: allowed.reason }
   const claimed = await db.query(
     `INSERT INTO weekly_digests (period_start, period_end, status, attempts, recipient, created_at, updated_at)
      VALUES ($1::date, $1::date + 6, 'sending', 1, $2, $3, $3)
@@ -107,8 +134,7 @@ export async function runWeeklyDigest(db, { env = process.env, mailer = null, no
 
   let result
   try {
-    const email = renderDigest(await weekFigures(db, { period: due.period, now }), { env })
-    result = await mailer.send({ to: recipient, ...email, idempotencyKey: `weekly-digest:${week}:${recipient}` })
+    result = await mailer.send({ to: recipient, ...(await email()), idempotencyKey: `weekly-digest:${week}:${recipient}` })
   } catch (err) {
     // The figures could not be read: worth another try.
     result = { ok: false, error: String(err?.code || err?.name || 'error').slice(0, 80), transient: true }
@@ -131,32 +157,38 @@ export async function runWeeklyDigest(db, { env = process.env, mailer = null, no
   return { status: 'failed', week, error: result.error, final }
 }
 
-/** Where the digest stands, for the administrator's card. Never a figure, only state. */
+/**
+ * Where the digest stands, for the administrator's card. Never a figure, only
+ * state: { on, switch, nextDueAt, recipients: [{ address, canSend, last }] }.
+ * `last` is the latest one to that address (a development machine's own
+ * sends to its test address are not Juan's).
+ */
 export async function digestStatus(db, { env = process.env, now = new Date() } = {}) {
-  const recipient = digestRecipient(env)
-  // The latest one to whoever it goes to now (a development machine's own
-  // sends to its test address are not Juan's).
-  const last = recipient ? (await db.query(
-    "SELECT to_char(period_start, 'YYYY-MM-DD') AS week, status, attempts, recipient, error, sent_at, updated_at FROM weekly_digests WHERE recipient = $1 ORDER BY period_start DESC LIMIT 1", [recipient]
-  )).rows[0] : null
-  const allowed = mayReceive(env, recipient)
+  const addresses = digestRecipients(env)
   const due = dueDigest(now)
-  const outOfAttempts = last && last.attempts >= MAX_ATTEMPTS
-  // A send cut off on its last attempt is never taken up again: it failed.
-  const stuck = last?.status === 'sending' && outOfAttempts && now.getTime() - new Date(last.updated_at).getTime() > STUCK_AFTER_MS
-  const status = stuck ? 'failed' : last?.status
-  return {
-    on: envOn(env, DIGEST_SWITCH),
-    switch: DIGEST_SWITCH,
-    recipient,
-    canSend: !allowed.ok ? allowed : emailReady(env) ? { ok: true, reason: null } : { ok: false, reason: 'email_not_configured' },
-    nextDueAt: nextDue(now),
-    last: last ? {
-      week: last.week, status, attempts: last.attempts, recipient: last.recipient, error: last.error, sentAt: last.sent_at, at: last.updated_at,
-      // Not sent yet, and the worker will still try: attempts remain and the week is still due.
-      willRetry: status === 'failed' && !outOfAttempts && due?.period.key === last.week,
-    } : null,
-  }
+  const rows = addresses.length ? (await db.query(
+    `SELECT DISTINCT ON (recipient) recipient, to_char(period_start, 'YYYY-MM-DD') AS week, status, attempts, error, sent_at, updated_at
+       FROM weekly_digests WHERE recipient = ANY($1::text[]) ORDER BY recipient, period_start DESC`, [addresses]
+  )).rows : []
+  const mail = emailReady(env)
+  const recipients = addresses.map((address) => {
+    const allowed = mayReceive(env, address)
+    const last = rows.find((r) => r.recipient === address)
+    const outOfAttempts = last && last.attempts >= MAX_ATTEMPTS
+    // A send cut off on its last attempt is never taken up again: it failed.
+    const stuck = last?.status === 'sending' && outOfAttempts && now.getTime() - new Date(last.updated_at).getTime() > STUCK_AFTER_MS
+    const status = stuck ? 'failed' : last?.status
+    return {
+      address,
+      canSend: !allowed.ok ? allowed : mail ? { ok: true, reason: null } : { ok: false, reason: 'email_not_configured' },
+      last: last ? {
+        week: last.week, status, attempts: last.attempts, error: last.error, sentAt: last.sent_at, at: last.updated_at,
+        // Not sent yet, and the worker will still try: attempts remain and the week is still due.
+        willRetry: status === 'failed' && !outOfAttempts && due?.period.key === last.week,
+      } : null,
+    }
+  })
+  return { on: envOn(env, DIGEST_SWITCH), switch: DIGEST_SWITCH, nextDueAt: nextDue(now), recipients }
 }
 
 /** The latest finished week's email as it would go out now. Nothing is sent or stored. */
@@ -185,4 +217,4 @@ const TEST_REFUSED = Object.freeze({
   not_on_allowlist: 'REMINDER_EMAIL_ALLOWLIST is set and your address is not on it',
 })
 
-export default { runWeeklyDigest, digestStatus, previewDigest, sendTestDigest, digestRecipient, mayReceive, digestMailer, DigestError }
+export default { runWeeklyDigest, digestStatus, previewDigest, sendTestDigest, digestRecipients, mayReceive, digestMailer, DigestError }

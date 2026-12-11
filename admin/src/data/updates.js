@@ -23,6 +23,21 @@ export const SECTIONS = {
 
 export const UPDATES = [
   {
+    id: 'weekly-digest-texts-office',
+    // Placeholder until it goes live: set to the merge time.
+    at: '2026-12-11T23:30:00Z',
+    section: 'admin',
+    any: ['integrations.view'],
+    title: 'The weekly digest counts texts, and goes to the office too',
+    summary: 'Friday’s digest now says how many texts came in and how many people first reached the firm by text. It goes to Juan and to office@camulaw.com, the same email for both.',
+    points: [
+      'New contacts by text: numbers whose first contact with the firm was a text that week, and who are not a client or a website lead. Someone who texted before calling is counted here, not as a first-time caller as well.',
+      'Texts received: how many texts people sent the firm that week, and from how many numbers. STOP and START replies, short codes and numbers marked in Calls as needing no callback are left out.',
+      'Who it goes to: Juan and office@camulaw.com by default, each recorded on their own in the Weekly digest card. To change it, set WEEKLY_DIGEST_TO on the API service to the addresses, separated by commas.',
+      'If WEEKLY_DIGEST_TO is still set from before, it wins: delete it to use the two default addresses.',
+    ],
+  },
+  {
     id: 'reminder-templates-firm-wording',
     at: '2026-12-11T02:00:00Z',
     section: 'billing',
