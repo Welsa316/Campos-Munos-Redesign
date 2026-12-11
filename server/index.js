@@ -304,11 +304,15 @@ if (automationWanted && !automationBlocked) {
     running = true
     try {
       const r = await runWeeklyDigest(getPool(), { env: process.env, mailer, log: logger })
-      if (r.status === 'sent') logger.info({ week: r.week }, 'Weekly digest sent')
-      else if (r.status === 'failed') logger.warn({ week: r.week, error: r.error, final: r.final }, 'Weekly digest was not sent')
+      // Counts and codes only: who it goes to is in the table, not the logs.
+      const results = r.results || []
+      const sent = results.filter((x) => x.status === 'sent').length
+      if (sent) logger.info({ week: r.week, sent }, 'Weekly digest sent')
+      for (const x of results.filter((y) => y.status === 'failed')) logger.warn({ week: r.week, error: x.error, final: x.final }, 'Weekly digest was not sent')
       // Said once per reason, not every five minutes of the day it is due.
-      else if (r.status === 'skipped' && r.reason !== lastSkip) logger.warn({ reason: r.reason }, 'Weekly digest is due but cannot be sent from this service')
-      lastSkip = r.status === 'skipped' ? r.reason : null
+      const skip = r.status === 'skipped' ? (r.reason || results.find((x) => x.status === 'skipped')?.reason || null) : null
+      if (skip && skip !== lastSkip) logger.warn({ reason: skip }, 'Weekly digest is due but cannot be sent from this service')
+      lastSkip = skip
     } catch (err) {
       logger.warn({ err: { name: err?.name, code: err?.code, message: err?.message } }, 'Weekly digest run failed')
     } finally {

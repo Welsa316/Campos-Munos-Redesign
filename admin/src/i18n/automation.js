@@ -100,7 +100,7 @@ export const AUTOMATION = {
 
     // --- DigestCard and digestText.js: the weekly digest ---------------------------
     'dg.title': 'Weekly digest',
-    'dg.about': 'One email every Friday at 7:00 AM, New Orleans time, with the week’s website leads and calls. Counts only: nobody’s name, number or message.',
+    'dg.about': 'One email every Friday at 7:00 AM, New Orleans time, with the week’s website leads, calls and texts. Counts only: nobody’s name, number or message. Everyone it goes to gets the same one.',
     'dg.state': 'Status',
     'dg.to': 'Goes to',
     'dg.next': 'Next one',
@@ -113,7 +113,7 @@ export const AUTOMATION = {
     'dg.last_failed': 'Week of {week}: not sent',
     'dg.last_retrying': 'Week of {week}: not sent yet. It will be tried again within a few minutes.',
     'dg.cannot.not_production': 'This server is not the live one, so the digest would not leave it.',
-    'dg.cannot.not_on_allowlist': 'REMINDER_EMAIL_ALLOWLIST is set and this address is not on it, so the digest would not be sent.',
+    'dg.cannot.not_on_allowlist': 'REMINDER_EMAIL_ALLOWLIST is set and an address the digest goes to is not on it, so it would not be sent there.',
     'dg.cannot.no_recipient': 'WEEKLY_DIGEST_TO is not an email address, so there is nobody to send it to.',
     'dg.cannot.email_not_configured': 'Email is not set up on the API service (RESEND_API_KEY), so nothing can be sent.',
     'dg.preview': 'Preview',
@@ -397,7 +397,7 @@ export const AUTOMATION = {
 
     // --- DigestCard y digestText.js: el resumen semanal ----------------------------
     'dg.title': 'Resumen semanal',
-    'dg.about': 'Un correo cada viernes a las 7:00 a. m., hora de Nueva Orleans, con los clientes potenciales del sitio web y las llamadas de la semana. Solo cifras: sin el nombre, el número ni el mensaje de nadie.',
+    'dg.about': 'Un correo cada viernes a las 7:00 a. m., hora de Nueva Orleans, con los clientes potenciales del sitio web, las llamadas y los mensajes de texto de la semana. Solo cifras: sin el nombre, el número ni el mensaje de nadie. Todos los destinatarios reciben el mismo.',
     'dg.state': 'Estado',
     'dg.to': 'Se envía a',
     'dg.next': 'El próximo',
@@ -410,7 +410,7 @@ export const AUTOMATION = {
     'dg.last_failed': 'Semana del {week}: no se envió',
     'dg.last_retrying': 'Semana del {week}: todavía no se envió. Se volverá a intentar en unos minutos.',
     'dg.cannot.not_production': 'Este servidor no es el que está en uso real, así que el resumen no saldría de él.',
-    'dg.cannot.not_on_allowlist': 'REMINDER_EMAIL_ALLOWLIST está configurado y esta dirección no está en la lista, así que el resumen no se enviaría.',
+    'dg.cannot.not_on_allowlist': 'REMINDER_EMAIL_ALLOWLIST está configurado y una dirección a la que va el resumen no está en la lista, así que no se enviaría allí.',
     'dg.cannot.no_recipient': 'WEEKLY_DIGEST_TO no es una dirección de correo, así que no hay a quién enviarlo.',
     'dg.cannot.email_not_configured': 'El correo no está configurado en el servicio de la API (RESEND_API_KEY), así que no se puede enviar nada.',
     'dg.preview': 'Vista previa',

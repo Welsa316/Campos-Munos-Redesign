@@ -5,7 +5,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { dueDigest, nextDue, latestPeriod, previousPeriods, periodLabel } from './period.js'
 import { renderDigest } from './email.js'
-import { digestRecipient, mayReceive } from './worker.js'
+import { digestRecipients, mayReceive } from './worker.js'
 
 const iso = (d) => d.toISOString()
 
@@ -70,6 +70,8 @@ const FULL = {
   callers: { firstTime: 23, previous: 19, average4: 21 },
   phones: { answered: 118, notAnswered: 17, notCalledBack: 4, afterHours: 21, afterHoursVoicemail: 6 },
   phonesStale: false,
+  texts: { received: 41, people: 17, newByText: 5, previous: 3, average4: 4.25 },
+  textsState: 'ok',
   waiting: { leads: 2, callers: 4 },
   history: [week('2026-11-27', { leads: 14, firstTimeCallers: 23, answered: 118, notAnswered: 17 }), week('2026-11-20', { leads: 11, firstTimeCallers: 19, answered: 120, notAnswered: 22 }), week('2026-11-13', { leads: 9, firstTimeCallers: null, answered: 101, notAnswered: 12 }), week('2026-11-06', { leads: 13, firstTimeCallers: null, answered: null, notAnswered: null })],
 }
@@ -96,6 +98,10 @@ test('the email says the week, each figure under the portal’s own label, and l
     assert.match(body, /Not called back 4/)
     assert.match(body, /After hours 21/)
     assert.match(body, /Voicemail 6/)
+    assert.match(body, /New contacts by text 5/)
+    assert.match(body, /last week 3 · 4-week average 4/)
+    assert.match(body, /Texts received 41/)
+    assert.match(body, /from 17 numbers/)
     assert.match(body, /Contacted 8/)
     assert.match(body, /Scheduled 3/)
     assert.match(body, /Needs attention 4/)
@@ -154,6 +160,39 @@ test('only the busiest campaigns are named, and a long tag is cut', () => {
   assert.ok(!html.includes('x'.repeat(60)), 'no tag longer than 60 characters reaches the email')
 })
 
+test('texts: said only when the portal reads them, and held back by name when it cannot vouch for them', () => {
+  const bodies = (figures) => { const { html, text } = renderDigest(figures, { env: ENV }); return [flat(html), text.replace(/\s+/g, ' ')] }
+  const says = (over) => bodies({ ...FULL, ...over })
+  // Texts have never been read into the inbox: not a word about them, footer included.
+  for (const body of says({ texts: null, textsState: 'never' })) assert.doesNotMatch(body, /\btexts?\b/i)
+  // Figures with no such fields at all read the same.
+  const { texts: _t, textsState: _s, ...without } = FULL
+  for (const body of bodies(without)) assert.doesNotMatch(body, /\btexts?\b/i)
+  for (const body of says({})) assert.match(body, /Texts are the ones in the portal’s inbox/)
+  // Read, but not this week: named, never a zero.
+  for (const body of says({ texts: null, textsState: 'stale' })) {
+    assert.match(body, /Text figures are left out this week/)
+    assert.doesNotMatch(body, /Texts received \d|New contacts by text \d/)
+  }
+  // Texts counted, but too little history to say who is new.
+  for (const body of says({ texts: { received: 41, people: 17, newByText: null, previous: null, average4: null } })) {
+    assert.match(body, /Texts received 41/)
+    assert.match(body, /New contacts by text are not shown yet/)
+    assert.doesNotMatch(body, /New contacts by text \d/)
+    assert.doesNotMatch(body, /undefined|NaN|null/)
+  }
+  // One number, no texts.
+  assert.match(says({ texts: { ...FULL.texts, received: 1, people: 1 } })[1], /Texts received 1 \(from 1 number\)/)
+  assert.doesNotMatch(says({ texts: { ...FULL.texts, received: 0, people: 0 } })[1], /from 0/)
+})
+
+test('three headline figures sit two to a row', () => {
+  const { html } = renderDigest(FULL, { env: ENV })
+  const table = html.slice(html.indexOf('New people reaching the firm'), html.indexOf('What they asked about'))
+  const rows = table.split('<tr>').slice(1).map((r) => (r.match(/Website leads|First-time callers|New contacts by text/g) || []))
+  assert.deepEqual(rows, [['Website leads', 'First-time callers'], ['New contacts by text']])
+})
+
 test('text an outsider typed into a campaign link is escaped', () => {
   const { html } = renderDigest({ ...FULL, leads: { ...FULL.leads, byCampaign: [{ label: '<img src=x onerror=alert(1)> · "x"', count: 1 }] } }, { env: ENV })
   assert.doesNotMatch(html, /<img/)
@@ -163,9 +202,13 @@ test('text an outsider typed into a campaign link is escaped', () => {
 // --- who may receive it ---------------------------------------------------------------
 
 test('it goes to Juan unless told otherwise, and nowhere outside production without the allowlist', () => {
-  assert.equal(digestRecipient({}), 'juan@camulaw.com')
-  assert.equal(digestRecipient({ WEEKLY_DIGEST_TO: ' Someone@Example.test ' }), 'someone@example.test')
-  assert.equal(digestRecipient({ WEEKLY_DIGEST_TO: 'not an address' }), null)
+  assert.deepEqual(digestRecipients({}), ['juan@camulaw.com', 'office@camulaw.com'])
+  assert.deepEqual(digestRecipients({ WEEKLY_DIGEST_TO: '  ' }), ['juan@camulaw.com', 'office@camulaw.com'])
+  assert.deepEqual(digestRecipients({ WEEKLY_DIGEST_TO: ' Someone@Example.test ' }), ['someone@example.test'])
+  assert.deepEqual(digestRecipients({ WEEKLY_DIGEST_TO: 'a@example.test, B@example.test;a@example.test c@example.test' }), ['a@example.test', 'b@example.test', 'c@example.test'], 'a list, each address once')
+  assert.deepEqual(digestRecipients({ WEEKLY_DIGEST_TO: 'a@example.test, not an address' }), ['a@example.test'], 'what is not an address is dropped')
+  assert.deepEqual(digestRecipients({ WEEKLY_DIGEST_TO: 'not an address' }), [], 'and a mistyped variable leaves nobody, never the defaults')
+  assert.equal(digestRecipients({ WEEKLY_DIGEST_TO: Array.from({ length: 9 }, (_, i) => `p${i}@example.test`).join(',') }).length, 5)
   const prod = { NODE_ENV: 'production' }
   assert.deepEqual(mayReceive(prod, 'juan@camulaw.com'), { ok: true, reason: null })
   assert.deepEqual(mayReceive({}, 'juan@camulaw.com'), { ok: false, reason: 'not_production' })
