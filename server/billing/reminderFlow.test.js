@@ -194,7 +194,7 @@ test('reminder flow, end to end, with simulated WhatsApp', { skip: SKIP }, async
     assert.equal((await call('POST', '/api/billing/reminders/evaluate')).json.created, 0)
     const list = (await call('GET', '/api/billing/reminders?state=drafts')).json.reminders
     assert.equal(list.length, 1)
-    assert.match(list[0].preview, /Hola Prueba, .*\$750\.00 con vencimiento el 30 de noviembre de 2026/)
+    assert.match(list[0].preview, /su próximo pago vence el 30 de noviembre de 2026\./)
     assert.match(list[0].to_phone, /0103$/)
     assert.ok(!list[0].to_phone.includes('504555'), 'number is masked in the queue')
     // The Home card for billing accounts counts the same draft.
@@ -218,7 +218,7 @@ test('reminder flow, end to end, with simulated WhatsApp', { skip: SKIP }, async
     assert.equal(log[0].to, '15045550103')
     assert.equal(log[0].templateName, 'payment_due_soon')
     assert.equal(log[0].languageCode, 'es')
-    assert.deepEqual(log[0].bodyParams, ['Prueba', '$750.00', '30 de noviembre de 2026'])
+    assert.deepEqual(log[0].bodyParams, ['30 de noviembre de 2026'])
     await wa.flushReceipts()
     const after_ = (await reminders())[0]
     assert.equal(after_.state, 'read')
@@ -468,6 +468,32 @@ test('reminder settings, rules and templates keep only known, typed values', { s
     assert.equal(ok.status, 200, ok.text)
     const stored = (await db.query("SELECT languages FROM billing_message_templates WHERE key = 'payment_due_soon'")).rows[0].languages
     assert.deepEqual(Object.keys(stored.es).sort(), ['body', 'code'])
+  })
+
+  await t.test('an untouched template takes the new wording on deploy; one staff saved or marked approved keeps its own', async () => {
+    const { seedReminderDefaults, DEFAULT_TEMPLATES } = await import('./reminderModel.js')
+    const OLD_PARAMS = ['clientFirstName', 'amountDue', 'dueDate']
+    const OLD = { es: { code: 'es', body: 'Hola {{1}}, tiene un pago de {{2}} con vencimiento el {{3}}.' } }
+    const adminId = (await db.query("SELECT id FROM admin_users WHERE role = 'admin' LIMIT 1")).rows[0].id
+    const setOld = (key, { approved = false, by = null } = {}) => db.query(
+      'UPDATE billing_message_templates SET params = $2, languages = $3, meta_approved = $4, updated_by = $5 WHERE key = $1',
+      [key, JSON.stringify(OLD_PARAMS), JSON.stringify(OLD), approved, by])
+    const stored = async (key) => (await db.query('SELECT params, languages FROM billing_message_templates WHERE key = $1', [key])).rows[0]
+
+    await setOld('payment_due_soon')
+    await setOld('payment_overdue', { approved: true })
+    await seedReminderDefaults(db)
+    const fresh = DEFAULT_TEMPLATES.find((x) => x.key === 'payment_due_soon')
+    assert.deepEqual(await stored('payment_due_soon'), { params: ['dueDate'], languages: fresh.languages })
+    assert.deepEqual(await stored('payment_overdue'), { params: OLD_PARAMS, languages: OLD }, 'approved in WhatsApp Manager: left alone')
+
+    await setOld('payment_due_soon', { by: adminId })
+    await seedReminderDefaults(db)
+    assert.deepEqual(await stored('payment_due_soon'), { params: OLD_PARAMS, languages: OLD }, 'saved by staff: left alone')
+
+    // Back to the shipped wording for the tests that follow.
+    await db.query('UPDATE billing_message_templates SET meta_approved = FALSE, updated_by = NULL')
+    await seedReminderDefaults(db)
   })
 
   await t.test('reading the reminders pages writes nothing', async () => {

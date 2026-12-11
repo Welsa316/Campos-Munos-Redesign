@@ -160,10 +160,11 @@
             </label>
             <button @click="saveTemplate(tpl)" :disabled="Boolean(busy)" class="ml-auto px-3 py-1.5 rounded-lg bg-brand-navy text-white text-xs font-ui font-semibold hover:bg-brand-navy-dark">{{ t('save') }}</button>
           </div>
+          <p class="text-[11px] font-ui text-gray-500">{{ t('tpl.blanks', { list: blanksOf(tpl) }) }}</p>
           <div class="grid grid-cols-[minmax(0,1fr)] md:grid-cols-2 gap-3">
             <div v-for="(l, tongue) in tpl.languages" :key="tongue">
               <label :for="`body-${tpl.key}-${tongue}`" class="text-[11px] font-ui font-semibold text-gray-700">{{ t(tongue === 'es' ? 'tpl.lang.es' : 'tpl.lang.en') }} ({{ l.code }})</label>
-              <textarea :id="`body-${tpl.key}-${tongue}`" v-model="l.body" rows="4" class="mt-1 w-full text-xs font-ui px-3 py-2 rounded-lg border border-gray-300 focus:border-brand-navy focus:outline-none leading-relaxed"></textarea>
+              <textarea :id="`body-${tpl.key}-${tongue}`" v-model="l.body" rows="16" class="mt-1 w-full field-sizing-content text-xs font-ui px-3 py-2 rounded-lg border border-gray-300 focus:border-brand-navy focus:outline-none leading-relaxed"></textarea>
             </div>
           </div>
         </div>
@@ -361,6 +362,13 @@ const saveRule = (r) => saveSetup('rules', () => put(`/api/billing/reminders/rul
   ok: () => t('saved.rule'),
   revert: (c) => { const f = c.rules.find((x) => x.key === r.key); if (f) Object.assign(r, f) },
 })
+// Which value fills each {{n}} comes from the template itself: a template
+// staff kept from before can declare different blanks from the current ones.
+const blanksOf = (tpl) => (tpl.params || []).map((p, i) => {
+  const label = t(`tpl.param.${p}`)
+  return `{{${i + 1}}} ${label === `tpl.param.${p}` ? p : label}`
+}).join(', ')
+
 const saveTemplate = (tpl) => saveSetup('templates', () => put(`/api/billing/reminders/templates/${tpl.key}`, { metaName: tpl.metaName, languages: tpl.languages, metaApproved: tpl.metaApproved }), {
   ok: () => t('saved.template'),
   revert: (c) => { const f = c.templates.find((x) => x.key === tpl.key); if (f) Object.assign(tpl, f) },

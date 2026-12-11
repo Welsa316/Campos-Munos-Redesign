@@ -23,6 +23,20 @@ export const SECTIONS = {
 
 export const UPDATES = [
   {
+    id: 'reminder-templates-firm-wording',
+    at: '2026-12-11T02:00:00Z',
+    section: 'billing',
+    any: ['billing.reminders', 'billing.configure'],
+    title: 'Payment reminders now use the firm\'s own wording',
+    summary: 'The two WhatsApp payment reminders (payment coming up, and payment not received) now say what the firm wrote in its payment plan messages, in Spanish or English depending on the client.',
+    points: [
+      'The only thing filled in for each client is their due date, so the message is right whatever day of the month they pay.',
+      'A client with no first name on file can now get a reminder too.',
+      'Each template lists the blanks the portal fills in, above its text.',
+      'Nothing is sent until the same text is approved in WhatsApp Manager and ticked "Approved by Meta" here.',
+    ],
+  },
+  {
     id: 'text-pictures',
     at: '2026-12-10T09:20:00Z',
     section: 'messages',
