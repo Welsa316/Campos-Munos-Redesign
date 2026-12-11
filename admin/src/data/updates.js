@@ -24,7 +24,7 @@ export const SECTIONS = {
 export const UPDATES = [
   {
     id: 'reminder-templates-firm-wording',
-    at: '2026-12-11T12:00:00Z',
+    at: '2026-12-11T02:00:00Z',
     section: 'billing',
     any: ['billing.reminders', 'billing.configure'],
     title: 'Payment reminders now use the firm\'s own wording',
