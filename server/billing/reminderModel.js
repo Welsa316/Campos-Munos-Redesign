@@ -64,25 +64,70 @@ export const DEFAULT_RULES = [
  * @property {string[]} params         ordered: values for {{1}}, {{2}}, …
  * @property {Object<string, {code: string, body: string}>} languages  'es' | 'en'
  */
+// The firm's own wording (its "Payment Plan WhatsApp Messages", messages 1
+// and 5), one language per message. The fixed "15" became {{1}}, the real
+// due date, so one template serves every due day.
+const paragraphs = (...p) => p.join('\n\n')
+const CONTACT_ES = 'Si tiene alguna pregunta sobre su balance o plan de pago, por favor contacte a nuestra oficina al 504-910-6508 durante horario laboral, de lunes a viernes, de 9:30 a.m. a 4:30 p.m.'
+const CONTACT_EN = 'If you have any questions regarding your balance or payment plan, please contact our office at 504-910-6508 during business hours, Monday through Friday, from 9:30 a.m. to 4:30 p.m.'
+
 export const DEFAULT_TEMPLATES = [
   {
     key: 'payment_due_soon',
     metaName: 'payment_due_soon',
     category: 'utility',
-    params: ['clientFirstName', 'amountDue', 'dueDate'],
+    params: ['dueDate'],
     languages: {
-      es: { code: 'es', body: 'Hola {{1}}, le recordamos de parte de Campos Muños Law que tiene un pago de {{2}} con vencimiento el {{3}}. Si ya realizó este pago, por favor ignore este mensaje. Para cualquier pregunta, responda aquí o llame a nuestra oficina.' },
-      en: { code: 'en_US', body: 'Hello {{1}}, this is a reminder from Campos Muños Law that a payment of {{2}} is due on {{3}}. If you have already made this payment, please disregard this message. If you have any questions, reply here or call our office.' },
+      es: {
+        code: 'es',
+        body: paragraphs(
+          'Este es un mensaje automático de Campos Munos Law, LLC.',
+          'Buenos días,',
+          'Este es un recordatorio de que su próximo pago vence el {{1}}.',
+          'Le enviamos un enlace de pago por correo electrónico y por mensaje de texto (SMS). Puede utilizar ese enlace para hacer su pago.',
+          CONTACT_ES,
+          'Gracias por su confianza,\nEquipo CML',
+        ),
+      },
+      en: {
+        code: 'en_US',
+        body: paragraphs(
+          'This is an automated message from Campos Munos Law, LLC.',
+          'Good day,',
+          'This is a reminder that your next payment is due on {{1}}.',
+          'We have sent you a payment link by email and text message (SMS). You may use that link to make your payment.',
+          CONTACT_EN,
+          'Thank you for your trust,\nCML Team',
+        ),
+      },
     },
   },
   {
     key: 'payment_overdue',
     metaName: 'payment_overdue',
     category: 'utility',
-    params: ['clientFirstName', 'amountDue', 'dueDate'],
+    params: ['dueDate'],
     languages: {
-      es: { code: 'es', body: 'Hola {{1}}, de parte de Campos Muños Law: nuestros registros muestran un saldo pendiente de {{2}} que vencía el {{3}}. Si ya pagó, le pedimos disculpas y puede ignorar este mensaje. Si necesita ayuda o un plan de pagos, responda aquí o llame a nuestra oficina.' },
-      en: { code: 'en_US', body: 'Hello {{1}}, from Campos Muños Law: our records show an outstanding balance of {{2}} that was due on {{3}}. If you have already paid, we apologize and you can disregard this message. If you need help or a payment plan, reply here or call our office.' },
+      es: {
+        code: 'es',
+        body: paragraphs(
+          'Este es un mensaje automático de Campos Munos Law, LLC.',
+          'Buenos días,',
+          'Su pago venció el {{1}} y aún no lo hemos recibido. Hemos enviado su enlace de pago a su correo electrónico. Le pedimos amablemente que complete su pago lo antes posible.',
+          CONTACT_ES,
+          'Gracias por su confianza,\nEquipo CML',
+        ),
+      },
+      en: {
+        code: 'en_US',
+        body: paragraphs(
+          'This is an automated message from Campos Munos Law, LLC.',
+          'Good day,',
+          'Your payment was due on {{1}}, and we have not yet received it. We have sent your payment link to your email address. We kindly ask that you complete your payment as soon as possible.',
+          CONTACT_EN,
+          'Thank you for your trust,\nCML Team',
+        ),
+      },
     },
   },
 ]
@@ -162,9 +207,16 @@ export async function seedReminderDefaults(db) {
       [r.key, r.label, r.trigger, r.days, r.action, r.templateKey, r.enabled]
     )
   }
+  // A template nobody has touched follows the wording here. Once staff save
+  // it or mark it approved in WhatsApp Manager, it is theirs: the approved
+  // text must match Meta's word for word, so it is never replaced under them.
   for (const t of DEFAULT_TEMPLATES) {
     await db.query(
-      `INSERT INTO billing_message_templates (key, meta_name, params, languages) VALUES ($1, $2, $3, $4) ON CONFLICT (key) DO NOTHING`,
+      `INSERT INTO billing_message_templates (key, meta_name, params, languages) VALUES ($1, $2, $3, $4)
+       ON CONFLICT (key) DO UPDATE SET params = EXCLUDED.params, languages = EXCLUDED.languages, updated_at = NOW()
+       WHERE billing_message_templates.updated_by IS NULL AND NOT billing_message_templates.meta_approved
+         AND (billing_message_templates.params IS DISTINCT FROM EXCLUDED.params
+           OR billing_message_templates.languages IS DISTINCT FROM EXCLUDED.languages)`,
       [t.key, t.metaName, JSON.stringify(t.params), JSON.stringify(t.languages)]
     )
   }

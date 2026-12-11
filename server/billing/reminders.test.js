@@ -298,11 +298,18 @@ const DUE_SOON = DEFAULT_TEMPLATES.find((t) => t.key === 'payment_due_soon')
 const OVERDUE = DEFAULT_TEMPLATES.find((t) => t.key === 'payment_overdue')
 const P = { clientFirstName: 'Juan', amountDue: '$1,234.56', dueDate: '5 de noviembre de 2026' }
 
-test('renderMessage in Spanish: exact preview and ordered params', () => {
+test('renderMessage in Spanish: the firm\'s wording with the real due date, nothing else filled in', () => {
   assert.deepEqual(renderMessage(DUE_SOON, 'es', P), {
     metaName: 'payment_due_soon', languageCode: 'es', language: 'es', fallback: false,
-    bodyParams: ['Juan', '$1,234.56', '5 de noviembre de 2026'],
-    preview: 'Hola Juan, le recordamos de parte de Campos Muños Law que tiene un pago de $1,234.56 con vencimiento el 5 de noviembre de 2026. Si ya realizó este pago, por favor ignore este mensaje. Para cualquier pregunta, responda aquí o llame a nuestra oficina.',
+    bodyParams: ['5 de noviembre de 2026'],
+    preview: [
+      'Este es un mensaje automático de Campos Munos Law, LLC.',
+      'Buenos días,',
+      'Este es un recordatorio de que su próximo pago vence el 5 de noviembre de 2026.',
+      'Le enviamos un enlace de pago por correo electrónico y por mensaje de texto (SMS). Puede utilizar ese enlace para hacer su pago.',
+      'Si tiene alguna pregunta sobre su balance o plan de pago, por favor contacte a nuestra oficina al 504-910-6508 durante horario laboral, de lunes a viernes, de 9:30 a.m. a 4:30 p.m.',
+      'Gracias por su confianza,\nEquipo CML',
+    ].join('\n\n'),
   })
 })
 
@@ -310,7 +317,27 @@ test('renderMessage in English: exact preview and en_US code', () => {
   const r = renderMessage(OVERDUE, 'en', { ...P, dueDate: 'October 30, 2026' })
   assert.equal(r.languageCode, 'en_US')
   assert.equal(r.fallback, false)
-  assert.equal(r.preview, 'Hello Juan, from Campos Muños Law: our records show an outstanding balance of $1,234.56 that was due on October 30, 2026. If you have already paid, we apologize and you can disregard this message. If you need help or a payment plan, reply here or call our office.')
+  assert.equal(r.preview, [
+    'This is an automated message from Campos Munos Law, LLC.',
+    'Good day,',
+    'Your payment was due on October 30, 2026, and we have not yet received it. We have sent your payment link to your email address. We kindly ask that you complete your payment as soon as possible.',
+    'If you have any questions regarding your balance or payment plan, please contact our office at 504-910-6508 during business hours, Monday through Friday, from 9:30 a.m. to 4:30 p.m.',
+    'Thank you for your trust,\nCML Team',
+  ].join('\n\n'))
+})
+
+test('a client with no first name on file still gets a reminder', () => {
+  assert.equal(renderMessage(DUE_SOON, 'es', { ...P, clientFirstName: null }).bodyParams.length, 1)
+})
+
+test('every template fits WhatsApp\'s 1,024-character body limit and uses each blank it declares', () => {
+  for (const t of DEFAULT_TEMPLATES) {
+    for (const [lang, v] of Object.entries(t.languages)) {
+      assert.ok(v.body.length <= 1024, `${t.key} ${lang} is ${v.body.length} characters`)
+      for (let i = 1; i <= t.params.length; i++) assert.ok(v.body.includes(`{{${i}}}`), `${t.key} ${lang} never uses {{${i}}}`)
+      assert.equal(/^\{\{|\}\}$/.test(v.body.trim()), false, `${t.key} ${lang}: Meta rejects a body that starts or ends with a blank`)
+    }
+  }
 })
 
 test('renderMessage falls back to Spanish for an unknown language and says so', () => {
@@ -321,10 +348,10 @@ test('renderMessage falls back to Spanish for an unknown language and says so', 
 })
 
 test('renderMessage throws on a missing or blank param and ignores extra ones', () => {
-  assert.throws(() => renderMessage(DUE_SOON, 'es', { ...P, clientFirstName: null }), /clientFirstName/)
-  assert.throws(() => renderMessage(DUE_SOON, 'es', { ...P, amountDue: '  ' }), /amountDue/)
-  const r = renderMessage(DUE_SOON, 'es', { ...P, caseType: 'asylum', clientFirstName: 'Juan\n Carlos' })
-  assert.deepEqual(r.bodyParams, ['Juan Carlos', '$1,234.56', '5 de noviembre de 2026'])
+  assert.throws(() => renderMessage(DUE_SOON, 'es', { ...P, dueDate: null }), /dueDate/)
+  assert.throws(() => renderMessage(DUE_SOON, 'es', { ...P, dueDate: '  ' }), /dueDate/)
+  const r = renderMessage(DUE_SOON, 'es', { ...P, caseType: 'asylum', dueDate: '5 de\n noviembre de 2026' })
+  assert.deepEqual(r.bodyParams, ['5 de noviembre de 2026'])
   assert.equal(r.preview.includes('asylum'), false)
 })
 
