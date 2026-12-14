@@ -50,11 +50,17 @@
           <div>
             <p class="text-sm font-medium text-gray-900">{{ r.client_name || '—' }}</p>
             <p class="text-gray-500">{{ r.external_invoice_id }} · {{ money(r.balance_cents) }} · {{ t('due_on', { date: shortDate(r.due_date) }) }}</p>
-            <p class="text-gray-500">{{ ruleName(r.rule_key) }}<span v-if="r.to_phone"> · {{ r.to_phone }}</span> · {{ t(r.language === 'en' ? 'lang.en' : 'lang.es') }}</p>
+            <p class="text-gray-500">{{ ruleName(r.rule_key) }}<span v-if="r.to_phone"> · {{ r.to_phone }}</span> · {{ t(r.messages?.length > 1 ? 'lang.both' : r.language === 'en' ? 'lang.en' : 'lang.es') }}</p>
             <p v-if="r.autopay" class="mt-1"><span class="inline-block rounded-full bg-brand-light ring-1 ring-gray-200 px-2 py-0.5 text-[11px] font-semibold text-brand-navy">{{ t('autopay_tag') }}</span></p>
           </div>
           <div class="col-start-2 lg:col-start-auto">
             <p v-if="r.action === 'staff_followup'" class="text-amber-800 bg-amber-50 rounded-lg px-3 py-2">{{ t('staff_followup_note') }}</p>
+            <ol v-else-if="r.messages?.length > 1" class="space-y-2" :aria-label="t('lang.both')">
+              <li v-for="m in r.messages" :key="m.language">
+                <p class="text-[11px] font-semibold text-gray-500">{{ t(m.language === 'en' ? 'lang.en' : 'lang.es') }}</p>
+                <p class="mt-0.5 text-gray-800 bg-brand-light ring-1 ring-gray-100 rounded-lg px-3 py-2 leading-relaxed whitespace-pre-line">{{ m.preview }}</p>
+              </li>
+            </ol>
             <p v-else class="text-gray-800 bg-brand-light ring-1 ring-gray-100 rounded-lg px-3 py-2 leading-relaxed whitespace-pre-line">{{ r.preview }}</p>
             <p v-if="r.state === 'unknown'" class="mt-2 text-amber-800">{{ r.last_error }}</p>
             <p v-else-if="r.state === 'failed'" class="mt-2 text-brand-red">{{ r.last_error }}</p>
@@ -179,6 +185,16 @@
         </div>
       </section>
 
+      <section class="bg-white rounded-xl ring-1 ring-gray-200 p-5 space-y-3" aria-labelledby="both-h">
+        <h2 id="both-h" class="text-sm font-ui font-semibold text-gray-900">{{ t('both.title') }}</h2>
+        <p v-if="setupStatus.section === 'both'" :role="setupStatus.ok ? 'status' : 'alert'" :class="setupStatus.ok ? 'text-green-700' : 'text-brand-red'" class="text-xs font-ui">{{ setupStatus.text }}</p>
+        <div class="flex flex-wrap items-center gap-3 text-xs font-ui text-gray-700">
+          <label class="inline-flex items-center gap-2"><input type="checkbox" v-model="both" class="rounded border-gray-300" />{{ t('both.label') }}</label>
+          <button @click="saveBoth" :disabled="Boolean(busy)" class="ml-auto px-3 py-1.5 rounded-lg bg-brand-navy text-white font-semibold hover:bg-brand-navy-dark">{{ t('save') }}</button>
+        </div>
+        <p class="text-xs font-ui text-gray-500 leading-relaxed">{{ t('both.note') }}</p>
+      </section>
+
       <section class="bg-white rounded-xl ring-1 ring-gray-200 p-5 space-y-3" aria-labelledby="hours-h">
         <h2 id="hours-h" class="text-sm font-ui font-semibold text-gray-900">{{ t('hours.title') }}</h2>
         <p v-if="setupStatus.section === 'hours'" :role="setupStatus.ok ? 'status' : 'alert'" :class="setupStatus.ok ? 'text-green-700' : 'text-brand-red'" class="text-xs font-ui">{{ setupStatus.text }}</p>
@@ -246,7 +262,7 @@ const view = ref('drafts')
 const data = ref(null)
 const responses = ref([])
 const config = ref(null)
-const hours = ref({ startHour: 9, endHour: 18, days: [1, 2, 3, 4, 5], timeZone: 'America/Chicago', staleAfterDays: 10 })
+const hours = ref({ startHour: 9, endHour: 18, days: [1, 2, 3, 4, 5], timeZone: 'America/Chicago', staleAfterDays: 10, bothLanguages: false })
 const consent = ref({ firmPolicy: false, basis: '' })
 const consentChanged = computed(() => {
   const saved = config.value?.consent
@@ -288,6 +304,7 @@ async function load() {
     if (view.value === 'setup' || !config.value) {
       config.value = await get('/api/billing/reminders/config')
       hours.value = { ...config.value.settings }
+      both.value = Boolean(config.value.settings.bothLanguages)
       consent.value = { firmPolicy: config.value.consent.firmPolicy, basis: config.value.consent.basis }
     }
     // A slow answer for a tab she has since left (Drafts with Approve buttons
@@ -407,6 +424,17 @@ const saveHours = () => saveSetup('hours', () => put('/api/billing/reminders/set
   ok: () => t('saved.hours'),
   after: () => { config.value.settings = { ...hours.value } },
   revert: (c) => { hours.value = { ...c.settings } },
+})
+// Spanish then English for every client, or one message in each client's own
+// language. Saving rewrites the drafts still waiting for approval.
+const both = ref(false)
+const saveBoth = () => saveSetup('both', () => put('/api/billing/reminders/settings', { ...config.value.settings, bothLanguages: both.value }), {
+  ok: (r) => t(r.bothLanguages ? 'saved.both_on' : 'saved.both_off', { n: r.redrafted ?? 0 }),
+  after: () => {
+    config.value.settings = { ...config.value.settings, bothLanguages: both.value }
+    hours.value = { ...hours.value, bothLanguages: both.value }
+  },
+  revert: (c) => { both.value = Boolean(c.settings.bothLanguages) },
 })
 function toggleDay(i) {
   const d = new Set(hours.value.days)
