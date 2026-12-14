@@ -452,3 +452,38 @@ test('the full simulated flow', { skip: SKIP }, async (t) => {
     assert.ok(!/Prueba|Ana Ejemplo/.test(dump), 'no client names in audit details')
   })
 })
+
+// The firm's monthly "Payment Plan Report" exactly as eImmigration lays it out:
+// title lines, the due day as "15th", a Paid This Month column, and totals
+// and notes under the table. Imported as-is, two months running.
+test('a monthly payment-plan report imports as exported, month after month', { skip: SKIP }, async () => {
+  const report = (title, rows) => Buffer.from([
+    `CML Payment Plan Report - ${title},,,,,,,,,,,,`,
+    'All Clients,,,,,,,,,,,,',
+    ',,,,,,,,,,,,',
+    'Client Name,Client ID,Phone,Attorney,Case Name,Case #,Invoice #,Balance Remaining,Monthly Payment,Paid This Month,Payment Due Date,Autopay,Status',
+    ...rows,
+    ',,,,,,,"$1,150.00",$150.00,$100.00,,,',
+    'Note: Autopay = card on file,,,,,,,,,,,,',
+  ].join('\n') + '\n')
+  const stored = async () => Object.fromEntries((await db.query(
+    "SELECT external_invoice_id AS id, next_installment_date::text AS next, status FROM billing_invoices WHERE external_invoice_id LIKE 'PLAN-%' ORDER BY 1",
+  )).rows.map((r) => [r.id, [r.next, r.status]]))
+
+  const oct = await importFile(report('October', [
+    'Plan Uno,PC-1,(504) 555-0111,Juan,Uno,2026-0001,PLAN-1,$600.00,$50.00,$0.00,15th,No,Pending',
+    'Plan Dos,PC-2,(504) 555-0112,Juan,Dos,2026-0002,PLAN-2,$550.00,$100.00,$100.00,25th,Yes,Paid',
+  ]), 'CML_Payment_Plan_Report_October.csv', { reportType: 'invoice_summary', reportDate: '2026-10-03' })
+  assert.deepEqual(oct.preview.fileIssues.map((i) => i.code), ['note_rows_skipped'])
+  assert.deepEqual([oct.preview.stats.counts.invoices, oct.preview.stats.counts.invoice_skip, oct.preview.stats.counts.errors], [2, 0, 0], 'both clients, nothing skipped')
+  assert.deepEqual(await stored(), { 'PLAN-1': ['2026-10-15', 'unpaid'], 'PLAN-2': ['2026-11-25', 'unpaid'] })
+
+  // November: PLAN-1 paid October (balance down) and nothing yet this month;
+  // PLAN-2 has already paid November. The balance moved on both, and the new
+  // dates still come from this report rather than being cleared.
+  await importFile(report('November', [
+    'Plan Uno,PC-1,(504) 555-0111,Juan,Uno,2026-0001,PLAN-1,$550.00,$50.00,$0.00,15th,No,Pending',
+    'Plan Dos,PC-2,(504) 555-0112,Juan,Dos,2026-0002,PLAN-2,$450.00,$100.00,$100.00,25th,Yes,Paid',
+  ]), 'CML_Payment_Plan_Report_November.csv', { reportType: 'invoice_summary', reportDate: '2026-11-03' })
+  assert.deepEqual(await stored(), { 'PLAN-1': ['2026-11-15', 'unpaid'], 'PLAN-2': ['2026-12-25', 'unpaid'] })
+})

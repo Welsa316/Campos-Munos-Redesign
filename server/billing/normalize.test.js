@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs'
 import { parseReport } from './parsers/index.js'
 import { parseCsv } from './parsers/csv.js'
 import { detectMapping, applyManualMapping, detectReportType } from './columnMapping.js'
-import { normalizeRows, statusHintFrom, paymentTypeFrom } from './normalize.js'
+import { normalizeRows, statusHintFrom, paymentTypeFrom, dayOfMonth, dayInMonth } from './normalize.js'
+import { toInvoiceRecord, mergeWithExisting } from './reconcile.js'
 
 const REPORT_DATE = '2026-10-29'
 
@@ -309,4 +310,91 @@ test('client phone: US numbers without a code, other countries with +, anything 
   assert.deepEqual(invoices.map((i) => i.clientPhone), ['15045550101', '523312345678', null, null])
   assert.deepEqual(invoices[2].issues.map((i) => `${i.severity}:${i.code}`), ['warning:invalid_phone'])
   assert.deepEqual(invoices[3].issues.filter((i) => i.field === 'clientPhone'), [], 'a blank phone is not a problem')
+})
+
+// ---- monthly payment-plan reports (the firm's "Payment Plan Report") -----------
+
+// Same columns as the real report; the last two rows are its totals and notes.
+const PLAN_HEADERS = 'Client Name,Client ID,Phone,Attorney,Case Name,Case #,Invoice #,Balance Remaining,Monthly Payment,Paid This Month,Payment Due Date,Autopay,Status'
+const planReport = (rows) => parseCsv([PLAN_HEADERS, ...rows].join('\n') + '\n')
+const planRow = ({ id, due = '15th', monthly = '50', paid = '0', status = 'Pending', balance = '100' }) =>
+  `Prueba ${id},C${id},(504) 555-0100,Juan,Prueba,2026-9999,INV-${id},${balance},${monthly},${paid},${due},No,${status}`
+const readPlan = (rows, reportDate = '2026-12-10') => {
+  const t = planReport(rows)
+  return normalizeRows(t, detectMapping(t.headers), { reportType: 'invoice_summary', reportDate })
+}
+const plan = (r, id) => r.invoices.find((i) => i.externalInvoiceId === `INV-${id}`)
+
+test('payment-plan report: its columns map on their own, and a month\'s Status is not read as the invoice\'s', () => {
+  const fields = detectMapping(PLAN_HEADERS.split(',')).fields
+  const named = Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, PLAN_HEADERS.split(',')[v]]))
+  assert.deepEqual(named, {
+    clientName: 'Client Name', externalClientId: 'Client ID', clientPhone: 'Phone', externalInvoiceId: 'Invoice #',
+    balanceAmount: 'Balance Remaining', nextInstallmentAmount: 'Monthly Payment', paidThisMonth: 'Paid This Month', dueDate: 'Payment Due Date',
+  })
+  // Without a "Paid This Month" column, a Status column is still offered as the invoice status.
+  assert.equal(detectMapping(['Invoice #', 'Balance Due', 'Status']).fields.invoiceStatus, 2)
+})
+
+test('payment-plan report: "15th" is the next installment, on that day of the report\'s month', () => {
+  const r = readPlan([planRow({ id: 1 }), planRow({ id: 2, due: '25th' }), planRow({ id: 3, due: '1st' })])
+  assert.deepEqual(r.invoices.map((i) => [i.nextInstallmentDate, i.dueDate]), [['2026-12-15', null], ['2026-12-25', null], ['2026-12-01', null]])
+  assert.deepEqual(r.invoices.flatMap((i) => i.issues), [], 'an ordinary month raises nothing')
+  // A day the month does not have is its last day.
+  assert.equal(plan(readPlan([planRow({ id: 4, due: '30th' })], '2027-02-10'), 4).nextInstallmentDate, '2027-02-28')
+})
+
+test('payment-plan report: a month paid in full moves the next installment to next month, across the new year too', () => {
+  const r = readPlan([planRow({ id: 1, paid: '50', status: 'Paid' }), planRow({ id: 2, paid: '60', due: '25th' }), planRow({ id: 3, paid: '0' })])
+  assert.equal(plan(r, 1).nextInstallmentDate, '2027-01-15')
+  assert.equal(plan(r, 2).nextInstallmentDate, '2027-01-25')
+  assert.equal(plan(r, 3).nextInstallmentDate, '2026-12-15')
+  // So on the 18th the client who paid is not overdue, and the one who did not is.
+  const on18 = (inv) => toInvoiceRecord(inv, { asOfDate: '2026-12-18', reportDate: '2026-12-18' }).status
+  assert.notEqual(on18(plan(r, 1)), 'overdue')
+  assert.equal(on18(plan(r, 3)), 'overdue')
+})
+
+test('payment-plan report: part of a month paid keeps this month\'s date and says so', () => {
+  const inv = plan(readPlan([planRow({ id: 1, paid: '20' })]), 1)
+  assert.equal(inv.nextInstallmentDate, '2026-12-15')
+  assert.deepEqual(inv.issues.map((i) => `${i.severity}:${i.code}`), ['warning:partial_this_month'])
+  assert.match(inv.issues[0].message, /\$20\.00 of this month's \$50\.00/)
+})
+
+test('payment-plan report: a day of the month needs the report date; a full date is left as given', () => {
+  const t = planReport([planRow({ id: 1 })])
+  const noDate = normalizeRows(t, detectMapping(t.headers), { reportType: 'invoice_summary' })
+  assert.deepEqual(noDate.invoices[0].issues.map((i) => `${i.severity}:${i.code}`), ['error:day_needs_report_date'])
+  assert.equal(noDate.invoices[0].nextInstallmentDate, null)
+  const full = plan(readPlan([planRow({ id: 2, due: '12/20/2026', paid: '50' })]), 2)
+  assert.deepEqual([full.dueDate, full.nextInstallmentDate], ['2026-12-20', null], 'an explicit date is never moved')
+})
+
+test('payment-plan report: totals and notes under the table are one line, not an error each', () => {
+  // The real report ends with totals, a note, and a legend whose definitions
+  // sit in the Client ID column.
+  const r = readPlan([planRow({ id: 1 }), ',,,,,,,"$1,000",$50,$0,,,', 'Note: autopay = card on file,,,,,,,,,,,,',
+    'Paid,Paid this month is equal to or more than the monthly payment,,,,,,,,,,,'])
+  assert.equal(r.invoices.length, 1)
+  assert.deepEqual(r.issues.filter((i) => i.code === 'note_rows_skipped').map((i) => i.message), [
+    '3 rows look like totals, notes or a legend (no invoice ID, and no client ID or amounts) and were left out.',
+  ])
+  // A client row missing only its invoice ID is still an error the preview shows.
+  const half = readPlan(['Prueba 9,C9,(504) 555-0100,Juan,Prueba,2026-9999,,100,50,0,15th,No,Pending'])
+  assert.deepEqual(half.invoices[0].issues.map((i) => i.code), ['missing'])
+})
+
+test('payment-plan report: re-importing keeps the date the new report gives, even when the balance moved', () => {
+  const existing = { externalInvoiceId: 'INV-1', nextInstallmentDate: '2026-12-15', nextInstallmentCents: 5000, balanceCents: 10000 }
+  const inv = plan(readPlan([planRow({ id: 1, paid: '50', balance: '50' })]), 1)
+  const mapped = Object.keys(detectMapping(PLAN_HEADERS.split(',')).fields)
+  assert.equal(mergeWithExisting(existing, inv, mapped).nextInstallmentDate, '2027-01-15')
+})
+
+test('dayOfMonth and dayInMonth', () => {
+  assert.deepEqual(['1st', '2nd', '3rd', '22nd', '31st', '15TH', ' 15th '].map(dayOfMonth), [1, 2, 3, 22, 31, 15, 15])
+  assert.deepEqual(['15', '32nd', '0th', 'fifteenth', '15th of the month', '', null].map(dayOfMonth), [null, null, null, null, null, null, null])
+  assert.equal(dayInMonth('2026-12-10', 31, 1), '2027-01-31')
+  assert.equal(dayInMonth('2028-01-31', 30, 1), '2028-02-29')
 })
