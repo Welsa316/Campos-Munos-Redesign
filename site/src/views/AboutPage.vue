@@ -134,9 +134,9 @@
             class="inline-flex items-center gap-3 bg-brand-navy text-white font-ui font-bold tracking-wider text-base px-10 py-5 rounded-xl btn-magnetic">
             {{ $t('home.consultaBtn') }} <i class="fa-solid fa-arrow-right text-sm"></i>
           </router-link>
-          <a href="tel:+15049106508"
+          <a :href="phoneHref"
             class="inline-flex items-center gap-3 border border-white/20 text-white/80 hover:bg-white hover:text-brand-navy hover:border-white font-ui font-bold tracking-wider text-base px-10 py-5 rounded-xl transition-all">
-            <i class="fa-solid fa-phone text-sm"></i> (504) 910-6508
+            <i class="fa-solid fa-phone text-sm"></i> {{ phoneText }}
           </a>
         </div>
       </div>
@@ -147,6 +147,7 @@
 <script setup>
 import { onMounted, nextTick } from 'vue'
 import { useScrollReveal } from '../composables/useScrollReveal.js'
+import { phoneText, phoneHref } from '../composables/usePhone.js'
 
 useScrollReveal()
 

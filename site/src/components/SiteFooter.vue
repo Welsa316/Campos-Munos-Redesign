@@ -65,9 +65,9 @@
                 <p class="text-white/50 text-sm mb-0.5">PO Box 6224, Metairie, LA 70009</p>
               </div>
             </div>
-            <a href="tel:+15049106508" class="flex items-center gap-3 text-white hover:text-white/80 transition-colors text-xl font-semibold">
+            <a :href="phoneHref" class="flex items-center gap-3 text-white hover:text-white/80 transition-colors text-xl font-semibold">
               <i class="fa-solid fa-phone text-brand-red-light"></i>
-              (504) 910-6508
+              {{ phoneText }}
             </a>
             <a href="mailto:office@camulaw.com" class="flex items-center gap-3 text-white/70 hover:text-white transition-colors text-base">
               <i class="fa-solid fa-at text-white/40"></i>
@@ -92,6 +92,7 @@
 
 <script setup>
 import { MAPS_PROFILE_URL } from '../data/contact.js'
+import { phoneText, phoneHref } from '../composables/usePhone.js'
 
 const socials = [
   { icon: 'fa-brands fa-whatsapp', href: 'https://wa.me/15049106508', label: 'WhatsApp', color: '#25D366' },

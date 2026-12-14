@@ -82,10 +82,10 @@
             <i :class="social.icon" aria-hidden="true"></i>
           </a>
         </div>
-        <a href="tel:+15049106508"
+        <a :href="phoneHref"
           class="flex items-center gap-2 whitespace-nowrap px-5 py-2.5 rounded-full bg-brand-red hover:bg-brand-red-light text-white text-sm font-ui font-semibold tracking-wider transition-all btn-magnetic">
           <i class="fa-solid fa-phone text-xs" aria-hidden="true"></i>
-          (504) 910-6508
+          {{ phoneText }}
         </a>
       </div>
 
@@ -212,10 +212,10 @@
             <FlagIcon :country="currentLang === 'es' ? 'us' : 'mx'" class="w-6 h-4" />
             {{ currentLang === 'es' ? 'ENGLISH' : 'ESPAÑOL' }}
           </button>
-          <a href="tel:+15049106508"
+          <a :href="phoneHref"
             class="flex items-center justify-center gap-2 w-full px-5 py-3 rounded-full bg-brand-red hover:bg-brand-red-light text-white font-ui text-base font-semibold tracking-wider transition-colors">
             <i class="fa-solid fa-phone text-sm" aria-hidden="true"></i>
-            (504) 910-6508
+            {{ phoneText }}
           </a>
         </div>
       </div>
@@ -230,6 +230,7 @@ import { useLocaleToggle } from '../composables/useLocaleToggle.js'
 import { useMobileMenu } from '../composables/useMobileMenu.js'
 import { HEADER_SCROLL_THRESHOLD } from '../data/timing.js'
 import FlagIcon from './FlagIcon.vue'
+import { phoneText, phoneHref } from '../composables/usePhone.js'
 
 const { currentLang, toggleLang } = useLocaleToggle()
 const route = useRoute()

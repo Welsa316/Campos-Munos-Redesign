@@ -25,10 +25,10 @@
             {{ $t('payment.contactMessage') }}
           </p>
 
-          <a href="tel:+15049106508"
+          <a :href="phoneHref"
             class="flex items-center justify-center gap-3 w-full py-5 rounded-xl bg-brand-navy text-white font-ui font-bold tracking-wider text-base btn-magnetic">
             <i class="fa-solid fa-phone text-sm" aria-hidden="true"></i>
-            (504) 910-6508
+            {{ phoneText }}
           </a>
           <a href="mailto:office@camulaw.com"
             class="inline-flex items-center gap-2 mt-6 text-gray-500 hover:text-brand-navy text-base font-ui transition-colors">
@@ -43,5 +43,6 @@
 
 <script setup>
 import { useScrollReveal } from '../composables/useScrollReveal.js'
+import { phoneText, phoneHref } from '../composables/usePhone.js'
 useScrollReveal()
 </script>

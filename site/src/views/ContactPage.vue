@@ -11,12 +11,12 @@
             {{ $t('contact.title') }}
           </h1>
           <p class="hidden md:block text-gray-500 text-2xl mt-4 max-w-lg">{{ $t('contact.subtitle') }}</p>
-          <a href="tel:+15049106508"
+          <a :href="phoneHref"
             class="inline-flex items-center gap-4 mt-8 font-heading text-2xl md:text-3xl text-brand-navy hover:opacity-80 transition-opacity">
             <span class="w-14 h-14 rounded-xl bg-brand-navy/10 flex items-center justify-center flex-shrink-0">
               <i class="fa-solid fa-phone text-xl" aria-hidden="true"></i>
             </span>
-            +1 (504) 910-6508
+            {{ intlPhone }}
           </a>
         </div>
       </div>
@@ -170,7 +170,10 @@
                   </div>
                   <div>
                     <h3 class="font-heading text-xl text-gray-900 mb-1">{{ $t(`contact.${item.titleKey}`) }}</h3>
-                    <div class="text-gray-500 text-lg space-y-0.5" v-html="item.content"></div>
+                    <div v-if="item.phone" class="text-gray-500 text-lg space-y-0.5">
+                      <a :href="phoneHref" class="hover:text-[var(--color-brand-navy)] transition-colors">{{ intlPhone }}</a>
+                    </div>
+                    <div v-else class="text-gray-500 text-lg space-y-0.5" v-html="item.content"></div>
                   </div>
                 </div>
               </div>
@@ -240,6 +243,7 @@ import { MAPS_PROFILE_URL } from '../data/contact.js'
 import { COUNTRIES } from '../data/countries.js'
 import { maskPhoneWithCaret } from '../utils/phone.js'
 import { trackLead } from '../utils/analytics.js'
+import { phoneText, phoneHref } from '../composables/usePhone.js'
 
 useScrollReveal()
 
@@ -271,9 +275,14 @@ const socials = [
   { icon: 'fa-brands fa-tiktok', href: 'https://www.tiktok.com/@elabogadohispano', label: 'TikTok', color: '#69C9D0' },
 ]
 
+// The office number in international form, swapped by call tracking for
+// visitors from a Google ad. A forwarding number arrives without the +1.
+const intlPhone = computed(() => (phoneText.value.startsWith('+') ? phoneText.value : `+1 ${phoneText.value}`))
+
 const contactCards = computed(() => [
   { titleKey: 'direccion', icon: 'fa-solid fa-location-dot', content: `<a href="${MAPS_PROFILE_URL}" target="_blank" rel="noopener" class="block hover:text-[var(--color-brand-navy)] transition-colors"><p>812 Gravier Street, Suite 330</p><p>New Orleans, LA 70112</p></a><p class="text-gray-500 text-sm mt-1">PO Box 6224, Metairie, LA 70009</p>` },
-  { titleKey: 'telefono', icon: 'fa-solid fa-phone', content: '<a href="tel:+15049106508" class="hover:text-[var(--color-brand-navy)] transition-colors">+1 (504) 910-6508</a>' },
+  // Rendered as a template link so call tracking can swap the number.
+  { titleKey: 'telefono', icon: 'fa-solid fa-phone', phone: true },
   { titleKey: 'correo', icon: 'fa-solid fa-envelope', content: '<a href="mailto:office@camulaw.com" class="hover:text-[var(--color-brand-navy)] transition-colors">office@camulaw.com</a>' },
 ])
 

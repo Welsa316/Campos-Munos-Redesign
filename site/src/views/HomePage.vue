@@ -79,7 +79,7 @@
       <div class="hidden sm:block absolute bottom-0 left-0 right-0 py-4 bg-gradient-to-t from-brand-darker to-transparent">
         <div class="max-w-7xl mx-auto px-6 flex flex-wrap items-center gap-4 sm:gap-8 text-white/60 text-sm sm:text-base font-ui tracking-wider">
           <span class="flex items-center gap-2"><i class="fa-solid fa-location-dot text-brand-navy/80"></i> New Orleans, LA</span>
-          <a href="tel:+15049106508" class="flex items-center gap-2 hover:text-white transition-colors"><i class="fa-solid fa-phone text-brand-red/80"></i> <span class="text-base sm:text-lg font-semibold">(504) 910-6508</span></a>
+          <a :href="phoneHref" class="flex items-center gap-2 hover:text-white transition-colors"><i class="fa-solid fa-phone text-brand-red/80"></i> <span class="text-base sm:text-lg font-semibold">{{ phoneText }}</span></a>
           <span class="hidden sm:flex items-center gap-2"><i class="fa-solid fa-video text-brand-navy/80"></i> {{ $t('home.virtualAvailable') }}</span>
         </div>
       </div>
@@ -268,6 +268,7 @@ import { HERO_SLIDE_DURATION_MS } from '../data/timing.js'
 import FlagIcon from '../components/FlagIcon.vue'
 import VideoCarousel from '../components/VideoCarousel.vue'
 import PressFeature from '../components/PressFeature.vue'
+import { phoneText, phoneHref } from '../composables/usePhone.js'
 
 useScrollReveal()
 const { currentLang, toggleLang } = useLocaleToggle()
