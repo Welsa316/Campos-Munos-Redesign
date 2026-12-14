@@ -52,9 +52,9 @@
                 class="inline-flex items-center gap-3 bg-brand-navy text-white font-ui font-bold tracking-wider text-base px-10 py-5 rounded-xl btn-magnetic">
                 {{ $t('home.consultaBtn') }} <i class="fa-solid fa-arrow-right text-sm"></i>
               </router-link>
-              <a href="tel:+15049106508"
+              <a :href="phoneHref"
                 class="inline-flex items-center gap-3 border border-gray-300 text-gray-500 hover:text-brand-navy hover:border-brand-navy/30 font-ui font-medium tracking-wider text-base px-10 py-5 rounded-xl transition-all">
-                <i class="fa-solid fa-phone text-sm"></i> (504) 910-6508
+                <i class="fa-solid fa-phone text-sm"></i> {{ phoneText }}
               </a>
             </div>
           </div>
@@ -68,6 +68,7 @@
 import { computed, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import NotFoundPage from './NotFoundPage.vue'
+import { phoneText, phoneHref } from '../composables/usePhone.js'
 
 const props = defineProps({ member: String })
 const { t, locale } = useI18n()

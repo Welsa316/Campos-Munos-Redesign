@@ -178,7 +178,7 @@ export default {
   mobileContact: {
     cta: 'Llámenos',
     textUs: 'Envíenos un Texto',
-    callLabel: 'Llámenos al (504) 910-6508',
+    callLabel: 'Llámenos al {phone}',
     whatsappLabel: 'Escríbanos por WhatsApp',
   },
   payment: {

@@ -30,10 +30,10 @@
             <p class="text-white/80 text-base sm:text-xl font-ui mb-6 sm:mb-8">{{ $t('home.popupSubtitle') }}</p>
 
             <div class="space-y-4">
-              <a href="tel:+15049106508"
+              <a :href="phoneHref"
                 class="flex items-center justify-center gap-3 w-full py-5 rounded-xl bg-brand-red text-white font-ui font-bold text-xl tracking-wider transition-all btn-magnetic">
                 <i class="fa-solid fa-phone text-base"></i>
-                (504) 910-6508
+                {{ phoneText }}
               </a>
               <router-link to="/consulta" @click="close"
                 class="flex items-center justify-center gap-3 w-full py-5 rounded-xl border border-white/20 text-white/80 hover:bg-white hover:text-brand-navy hover:border-white font-ui font-bold text-lg tracking-wider transition-all">
@@ -51,6 +51,7 @@
 import { ref, onMounted, onUnmounted, watch, nextTick } from 'vue'
 
 import { POPUP_ONLOAD_DELAY_MS, POPUP_DISMISS_TTL_MS } from '../data/timing.js'
+import { phoneText, phoneHref } from '../composables/usePhone.js'
 
 const visible = ref(false)
 const dialogEl = ref(null)
