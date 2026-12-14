@@ -51,6 +51,7 @@
             <p class="text-sm font-medium text-gray-900">{{ r.client_name || '—' }}</p>
             <p class="text-gray-500">{{ r.external_invoice_id }} · {{ money(r.balance_cents) }} · {{ t('due_on', { date: shortDate(r.due_date) }) }}</p>
             <p class="text-gray-500">{{ ruleName(r.rule_key) }}<span v-if="r.to_phone"> · {{ r.to_phone }}</span> · {{ t(r.language === 'en' ? 'lang.en' : 'lang.es') }}</p>
+            <p v-if="r.autopay" class="mt-1"><span class="inline-block rounded-full bg-brand-light ring-1 ring-gray-200 px-2 py-0.5 text-[11px] font-semibold text-brand-navy">{{ t('autopay_tag') }}</span></p>
           </div>
           <div class="col-start-2 lg:col-start-auto">
             <p v-if="r.action === 'staff_followup'" class="text-amber-800 bg-amber-50 rounded-lg px-3 py-2">{{ t('staff_followup_note') }}</p>
@@ -138,6 +139,14 @@
               {{ t(r.trigger === 'before_due' ? 'rules.days_before' : 'rules.days_after') }}
             </label>
             <span class="text-gray-500 w-40">{{ r.action === 'staff_followup' ? t('rules.staff_task') : t('rules.template', { key: String(r.templateKey) }) }}</span>
+            <label v-if="r.action === 'whatsapp'" class="flex flex-col items-stretch gap-1 basis-full min-w-0 text-gray-600 sm:basis-auto sm:flex-row sm:items-center sm:gap-2">
+              {{ t('rules.autopay') }}
+              <select :value="autopayChoice(r)" @change="setAutopay(r, $event.target.value)" :disabled="Boolean(busy)" class="w-full min-w-0 px-2 py-1 rounded border border-gray-300 bg-white text-gray-900 sm:w-auto">
+                <option value="same">{{ t('rules.autopay_same') }}</option>
+                <option v-for="tpl in otherTemplates(r)" :key="tpl.key" :value="`template:${tpl.key}`">{{ t('rules.autopay_template', { key: tpl.key }) }}</option>
+                <option value="skip">{{ t('rules.autopay_skip') }}</option>
+              </select>
+            </label>
           </li>
         </ul>
       </section>
@@ -358,7 +367,16 @@ function answer(r) {
 }
 const retry = (r) => act('retry', () => post(`/api/billing/reminders/${r.id}/retry`, {}), () => t('notice.retried'))
 const markHandled = (m) => act('handled', () => post(`/api/billing/responses/${m.id}/handled`, {}))
-const saveRule = (r) => saveSetup('rules', () => put(`/api/billing/reminders/rules/${r.key}`, { days: r.days, enabled: r.enabled }), {
+// What clients on autopay get from a rule, as one <select> value.
+const autopayChoice = (r) => (r.autopayAction === 'template' ? `template:${r.autopayTemplateKey}` : (r.autopayAction || 'same'))
+const otherTemplates = (r) => (config.value?.templates || []).filter((tpl) => tpl.key !== r.templateKey)
+const setAutopay = (r, value) => {
+  const [action, key] = value.split(':')
+  r.autopayAction = action
+  r.autopayTemplateKey = action === 'template' ? key : null
+  saveRule(r)
+}
+const saveRule = (r) => saveSetup('rules', () => put(`/api/billing/reminders/rules/${r.key}`, { days: r.days, enabled: r.enabled, autopayAction: r.autopayAction, autopayTemplateKey: r.autopayTemplateKey }), {
   ok: () => t('saved.rule'),
   revert: (c) => { const f = c.rules.find((x) => x.key === r.key); if (f) Object.assign(r, f) },
 })

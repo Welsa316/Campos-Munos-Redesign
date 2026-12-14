@@ -85,6 +85,7 @@ export function toInvoiceRecord(inv, { asOfDate, reportDate }) {
     status: s.status,
     reviewReason: s.reviewReason,
     paymentPlanText: inv.paymentPlanText ?? null,
+    autopay: inv.autopay ?? null,
     nextInstallmentDate: inv.nextInstallmentDate ?? null,
     nextInstallmentCents: inv.nextInstallmentCents ?? null,
     lastPaymentDate: inv.lastPaymentDate ?? null,
@@ -96,7 +97,7 @@ export function toInvoiceRecord(inv, { asOfDate, reportDate }) {
 const COMPARED = [
   'externalClientId', 'clientName', 'invoiceDate', 'dueDate', 'totalCents', 'paidCents',
   'balanceCents', 'balanceSource', 'currency', 'sourceStatus', 'status', 'reviewReason',
-  'paymentPlanText', 'nextInstallmentDate', 'nextInstallmentCents', 'lastPaymentDate',
+  'paymentPlanText', 'nextInstallmentDate', 'nextInstallmentCents', 'lastPaymentDate', 'autopay',
 ]
 
 // Which stored fields come from which report column. A field whose column
@@ -107,6 +108,7 @@ const SOURCE_OF = {
   dueDate: 'dueDate', totalCents: 'totalAmount', paidCents: 'paidAmount', balanceCents: 'balanceAmount',
   sourceStatus: 'invoiceStatus', paymentPlanText: 'paymentPlan', nextInstallmentDate: 'nextInstallmentDate',
   nextInstallmentCents: 'nextInstallmentAmount', lastPaymentDate: 'lastPaymentDate', currency: 'currency',
+  autopay: 'autopay',
 }
 
 /**

@@ -374,6 +374,26 @@ export const BILLING_SCHEMA_SQL = `
     detail JSONB NOT NULL DEFAULT '{}',
     checked_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );
+
+  -- Autopay. The invoice says whether the client is enrolled (from the
+  -- report's Autopay column; NULL when the report does not say). Each rule
+  -- says what an enrolled client gets: the same message, another template,
+  -- or nothing. When the setting is first added, the "due soon" rules send
+  -- the firm's autopay reminder instead of the payment-link one (the firm's
+  -- Payment Plan WhatsApp Messages, message 2); the overdue rules keep their
+  -- message, as the firm sends "payment not received" to everyone outstanding.
+  ALTER TABLE billing_invoices ADD COLUMN IF NOT EXISTS autopay BOOLEAN;
+  DO $$
+  BEGIN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                    WHERE table_name = 'billing_reminder_rules' AND column_name = 'autopay_action') THEN
+      ALTER TABLE billing_reminder_rules ADD COLUMN autopay_action VARCHAR(10) NOT NULL DEFAULT 'same'
+        CHECK (autopay_action IN ('same', 'template', 'skip'));
+      ALTER TABLE billing_reminder_rules ADD COLUMN autopay_template_key VARCHAR(40);
+      UPDATE billing_reminder_rules SET autopay_action = 'template', autopay_template_key = 'payment_autopay_reminder'
+        WHERE action = 'whatsapp' AND template_key = 'payment_due_soon';
+    END IF;
+  END $$;
 `
 
 export async function applyBillingSchema(db) {

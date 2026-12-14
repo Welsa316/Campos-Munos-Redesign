@@ -33,7 +33,7 @@ export function around(text, name) {
 // --- invoices and imports -----------------------------------------------------------
 
 const HISTORY_FIELDS = ['totalCents', 'paidCents', 'balanceCents', 'status', 'dueDate', 'nextInstallmentDate', 'lastPaymentDate', 'reviewReason']
-const ROW_FIELDS = ['totalCents', 'paidCents', 'balanceCents', 'status', 'dueDate', 'nextInstallmentDate', 'lastPaymentDate']
+const ROW_FIELDS = ['totalCents', 'paidCents', 'balanceCents', 'status', 'dueDate', 'nextInstallmentDate', 'lastPaymentDate', 'autopay']
 
 // A stored status in a change line: English shows it as stored.
 const statusValue = (v, lang) => (hasWord(BILLING, `value.${v}`) ? tb(lang, `value.${v}`) : v)
@@ -59,7 +59,8 @@ export function rowChanges(changes = [], lang = 'en') {
   const locale = localeOf(lang)
   return changes.filter((c) => ROW_FIELDS.includes(c.field)).map((c) => {
     const fmt = (v) => (/Cents$/.test(c.field) ? money(v, locale)
-      : c.field === 'status' && v != null ? statusValue(v, lang) : (v ?? '—'))
+      : c.field === 'status' && v != null ? statusValue(v, lang)
+      : c.field === 'autopay' && v != null ? tb(lang, v ? 'detail.yes' : 'detail.no') : (v ?? '—'))
     // "due" here, where the invoice history says "due date".
     const field = tb(lang, c.field === 'dueDate' ? 'rowchange.dueDate' : `change.${c.field}`)
     return tb(lang, 'rowchange.line', { field, from: fmt(c.from), to: fmt(c.to) })

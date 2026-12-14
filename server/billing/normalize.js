@@ -57,6 +57,14 @@ export function paymentTypeFrom(text) {
 
 const collapse = (s) => s.replace(/\s+/g, ' ').trim()
 
+/** Yes / No in a report cell (either language), or null when it is neither. */
+export function yesOrNo(text) {
+  const t = String(text ?? '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  if (['yes', 'y', 'si', 's', 'true', 'x', '1', 'enrolled', 'on'].includes(t)) return true
+  if (['no', 'n', 'false', '0', 'off', 'not enrolled'].includes(t)) return false
+  return null
+}
+
 /** "15th", "1st", "22nd": a day of the month, or null for anything else. */
 export function dayOfMonth(text) {
   const m = /^(\d{1,2})\s*(st|nd|rd|th)$/i.exec(String(text ?? '').trim())
@@ -280,6 +288,11 @@ export function normalizeRows(table, mapping, { reportType, reportDate = null, d
       }
     }
     const lastPaymentDate = date('lastPaymentDate')
+    const autopayText = text(row, 'autopay')
+    const autopay = autopayText === null ? null : yesOrNo(autopayText)
+    if (autopayText !== null && autopay === null) {
+      issue('autopay', 'unknown_autopay', 'warning', `Autopay "${autopayText}" is not Yes or No, so this client is treated as not on autopay.`)
+    }
     const sourceStatus = text(row, 'invoiceStatus')
     const statusHint = statusHintFrom(sourceStatus)
     if (sourceStatus !== null && statusHint === null) {
@@ -333,6 +346,7 @@ export function normalizeRows(table, mapping, { reportType, reportDate = null, d
       nextInstallmentDate,
       nextInstallmentCents,
       installmentFromDay,
+      autopay,
       lastPaymentDate,
       currency: cur.currency,
       issues,

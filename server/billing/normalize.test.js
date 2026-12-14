@@ -317,8 +317,8 @@ test('client phone: US numbers without a code, other countries with +, anything 
 // Same columns as the real report; the last two rows are its totals and notes.
 const PLAN_HEADERS = 'Client Name,Client ID,Phone,Attorney,Case Name,Case #,Invoice #,Balance Remaining,Monthly Payment,Paid This Month,Payment Due Date,Autopay,Status'
 const planReport = (rows) => parseCsv([PLAN_HEADERS, ...rows].join('\n') + '\n')
-const planRow = ({ id, due = '15th', monthly = '50', paid = '0', status = 'Pending', balance = '100' }) =>
-  `Prueba ${id},C${id},(504) 555-0100,Juan,Prueba,2026-9999,INV-${id},${balance},${monthly},${paid},${due},No,${status}`
+const planRow = ({ id, due = '15th', monthly = '50', paid = '0', status = 'Pending', balance = '100', autopay = 'No' }) =>
+  `Prueba ${id},C${id},(504) 555-0100,Juan,Prueba,2026-9999,INV-${id},${balance},${monthly},${paid},${due},${autopay},${status}`
 const readPlan = (rows, reportDate = '2026-12-10') => {
   const t = planReport(rows)
   return normalizeRows(t, detectMapping(t.headers), { reportType: 'invoice_summary', reportDate })
@@ -331,6 +331,7 @@ test('payment-plan report: its columns map on their own, and a month\'s Status i
   assert.deepEqual(named, {
     clientName: 'Client Name', externalClientId: 'Client ID', clientPhone: 'Phone', externalInvoiceId: 'Invoice #',
     balanceAmount: 'Balance Remaining', nextInstallmentAmount: 'Monthly Payment', paidThisMonth: 'Paid This Month', dueDate: 'Payment Due Date',
+    autopay: 'Autopay',
   })
   // Without a "Paid This Month" column, a Status column is still offered as the invoice status.
   assert.equal(detectMapping(['Invoice #', 'Balance Due', 'Status']).fields.invoiceStatus, 2)
@@ -397,4 +398,14 @@ test('dayOfMonth and dayInMonth', () => {
   assert.deepEqual(['15', '32nd', '0th', 'fifteenth', '15th of the month', '', null].map(dayOfMonth), [null, null, null, null, null, null, null])
   assert.equal(dayInMonth('2026-12-10', 31, 1), '2027-01-31')
   assert.equal(dayInMonth('2028-01-31', 30, 1), '2028-02-29')
+})
+
+test('payment-plan report: Autopay is read as Yes or No, and anything else is flagged, not guessed', () => {
+  const r = readPlan([
+    planRow({ id: 1, autopay: 'Yes' }), planRow({ id: 2, autopay: 'No' }), planRow({ id: 3, autopay: 'Sí' }),
+    planRow({ id: 4, autopay: '' }), planRow({ id: 5, autopay: 'Card' }),
+  ])
+  assert.deepEqual([1, 2, 3, 4, 5].map((id) => plan(r, id).autopay), [true, false, true, null, null])
+  assert.deepEqual(plan(r, 5).issues.map((i) => `${i.severity}:${i.code}`), ['warning:unknown_autopay'])
+  assert.deepEqual(plan(r, 4).issues, [], 'a blank cell says nothing and raises nothing')
 })

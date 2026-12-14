@@ -190,6 +190,7 @@ export function createBillingRouter({ db = null, env = process.env, mondayProvid
       invoiceDate: inv.invoice_date,
       sourceStatus: inv.source_status,
       paymentPlanText: inv.payment_plan_text,
+      autopay: inv.autopay ?? null,
       nextInstallmentCents: num(inv.next_installment_cents),
       lastPaymentDate: inv.last_payment_date,
       payments: payments.rows.map((p) => ({ ...p, amount_cents: Number(p.amount_cents) })),
@@ -512,7 +513,7 @@ export function createBillingRouter({ db = null, env = process.env, mondayProvid
     const rows = (await db.query(
       `SELECT r.id, r.rule_key, r.action, r.state, r.language, r.to_phone, r.preview, r.due_date, r.balance_cents, r.attempts,
               r.last_error, r.last_error_retryable, r.simulated, r.cancel_reason, r.created_at, r.approved_at, r.sent_at,
-              r.delivered_at, r.read_at, r.cancelled_at, i.external_invoice_id, i.status AS invoice_status, c.display_name AS client_name,
+              r.delivered_at, r.read_at, r.cancelled_at, i.external_invoice_id, i.status AS invoice_status, i.autopay, r.template_key, c.display_name AS client_name,
               u.email AS approved_by
          FROM billing_reminders r
          LEFT JOIN billing_invoices i ON i.id = r.invoice_id
@@ -573,7 +574,7 @@ export function createBillingRouter({ db = null, env = process.env, mondayProvid
   }))
 
   router.put('/reminders/rules/:key', need('billing.configure'), wrap(async (req, res) => {
-    await saveRule(pool(), String(req.params.key), req.body || {}, { actorId: actor(req) })
+    await saveRule(pool(), String(req.params.key), req.body || {}, { actorId: actor(req), now: now() })
     res.json({ ok: true })
   }))
 

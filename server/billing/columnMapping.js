@@ -67,6 +67,7 @@ export const HEADER_ALIASES = {
     'Monto de la Proxima Cuota', 'Monto del Proximo Pago', 'Monto de Cuota', 'Cuota',
   ],
   paidThisMonth: ['Paid This Month', 'Amount Paid This Month', 'Paid This Period', 'Pagado Este Mes', 'Monto Pagado Este Mes'],
+  autopay: ['Autopay', 'Auto Pay', 'Auto-Pay', 'Automatic Payment', 'Pago Automatico', 'Pagos Automaticos', 'Autopago'],
   lastPaymentDate: [
     'Last Payment Date', 'Last Payment', 'Last Paid', 'Date Last Paid', 'Last Payment On',
     'Fecha del Ultimo Pago', 'Ultimo Pago',
