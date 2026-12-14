@@ -23,6 +23,18 @@ export const SECTIONS = {
 
 export const UPDATES = [
   {
+    id: 'whatsapp-english-reminders-send',
+    at: '2026-12-14T18:00:00Z',
+    section: 'billing',
+    any: ['billing.reminders', 'billing.configure'],
+    title: 'English WhatsApp reminders now send',
+    summary: 'English reminders were refused by WhatsApp because the portal asked for "English (US)" while the firm\'s templates are in "English". The portal now asks for "English".',
+    points: [
+      'Spanish reminders were not affected.',
+      'An English reminder that already failed with "does not exist in en_US" stays failed. The next one for that payment is sent normally.',
+    ],
+  },
+  {
     id: 'payment-plan-report-as-exported',
     at: '2026-12-14T04:40:00Z',
     section: 'billing',
