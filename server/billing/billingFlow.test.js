@@ -1,5 +1,5 @@
 // End-to-end simulated billing flow over the real HTTP API and a real
-// Postgres, with the mock monday.com board. Synthetic data only.
+// Postgres. Synthetic data only.
 //
 // Runs only when TEST_DATABASE_URL points at a database whose name contains
 // "test"; the schema is dropped and rebuilt. Never point it at real data:
@@ -23,7 +23,7 @@ const PORTAL = 'http://portal.test'
 // The scenario's "today". Report dates may not be in the future, so the
 // timeline below (Oct 29 → Nov 2) needs a fixed clock past its last day.
 const CLOCK = () => new Date('2026-11-05T18:00:00Z')
-let server, base, adminCookie, staffCookie, db, mock, apiLike
+let server, base, adminCookie, staffCookie, db
 
 before(async () => {
   if (SKIP) return
@@ -46,21 +46,15 @@ before(async () => {
   staffCookie = cookie(users.rows[1])
 
   const { addFallbackHandlers } = await import('../app.js')
-  const { createMockMondayProvider } = await import('./providers/monday/mock.js')
   const { createBillingRouter } = await import('../routes/billing.js')
   const express = (await import('express')).default
   const cookieParser = (await import('cookie-parser')).default
-  // The billing router alone, with a mock board the test can inspect. The
-  // cross-origin rules around it are covered by splitDeployment.test.js.
-  mock = createMockMondayProvider()
+  // The billing router alone. The cross-origin rules around it are covered
+  // by splitDeployment.test.js.
   const testApp = express()
   testApp.use(cookieParser())
   testApp.use(express.json({ limit: '100kb' }))
-  testApp.use('/api/billing', createBillingRouter({ env: { MONDAY_PROVIDER: 'mock' }, mondayProvider: mock, now: CLOCK }))
-  // Same board and database, but the provider claims to be the real API and
-  // MONDAY_WRITES_ENABLED is unset: every apply must be a dry run.
-  apiLike = { ...mock, mode: 'api' }
-  testApp.use('/api/billing-api', createBillingRouter({ env: { MONDAY_PROVIDER: 'api' }, mondayProvider: apiLike, now: CLOCK }))
+  testApp.use('/api/billing', createBillingRouter({ now: CLOCK }))
   addFallbackHandlers(testApp)
   server = testApp.listen(0)
   await new Promise((r) => server.once('listening', r))
@@ -111,7 +105,6 @@ async function importFile(buffer, name, { reportType, reportDate, expectApply = 
 }
 
 const invoiceStatus = async (id) => (await db.query('SELECT status, balance_cents, total_cents FROM billing_invoices WHERE external_invoice_id = $1', [id])).rows[0]
-const STATUS_MAP = { paid: 'PAID', partial: 'Partial', unpaid: 'Not Due Yet', overdue: 'DUE', needs_review: 'ON HOLD', no_invoices: 'New client' }
 
 test('the full simulated flow', { skip: SKIP }, async (t) => {
   const summaryCsv = fs.readFileSync(join(FIX, 'invoice_summary.csv'))
@@ -120,7 +113,6 @@ test('the full simulated flow', { skip: SKIP }, async (t) => {
     assert.equal((await call('GET', '/api/billing/overview', { cookie: null })).status, 401)
     assert.equal((await call('GET', '/api/billing/overview', { cookie: staffCookie })).status, 200)
     assert.equal((await upload(summaryCsv, 'x.csv').then(() => call('POST', '/api/billing/imports', { cookie: staffCookie, raw: summaryCsv }))).status, 403)
-    assert.equal((await call('PUT', '/api/billing/monday/config', { cookie: staffCookie, body: {} })).status, 403)
     // Clean up the job the admin upload above created.
     await db.query("UPDATE billing_import_jobs SET status = 'cancelled'")
   })
@@ -128,9 +120,6 @@ test('the full simulated flow', { skip: SKIP }, async (t) => {
   await t.test('authorization: every admin-only route refuses staff', async () => {
     const routes = [
       ['POST', '/api/billing/imports/1/preview'], ['POST', '/api/billing/imports/1/approve'], ['POST', '/api/billing/imports/1/cancel'],
-      ['GET', '/api/billing/matching'], ['POST', '/api/billing/matching/1'], ['DELETE', '/api/billing/matching/1/1001'],
-      ['POST', '/api/billing/monday/check'], ['GET', '/api/billing/monday/boards'], ['GET', '/api/billing/monday/boards/1/columns'],
-      ['PUT', '/api/billing/monday/config'], ['POST', '/api/billing/monday/sync/preview'], ['POST', '/api/billing/monday/sync/1/apply'],
     ]
     for (const [method, path] of routes) {
       const r = await call(method, path, { cookie: staffCookie, body: {} })
@@ -138,23 +127,11 @@ test('the full simulated flow', { skip: SKIP }, async (t) => {
     }
   })
 
-  await t.test('configure the (mock) monday board before importing', async () => {
-    const boards = (await call('GET', '/api/billing/monday/boards')).json
-    const boardId = boards[0].id
-    const res = await call('PUT', '/api/billing/monday/config', {
-      body: {
-        boardId,
-        eimIdColumnId: 'eim_id',
-        columnMap: {
-          status: { columnId: 'estado_pago', labels: STATUS_MAP },
-          outstanding: { columnId: 'saldo' },
-          lastPaymentDate: { columnId: 'ultimo_pago' },
-          nextDueDate: { columnId: 'proximo_venc' },
-          lastSync: { columnId: 'ultima_sync' },
-        },
-      },
-    })
-    assert.equal(res.status, 200, res.text)
+  await t.test('monday.com is gone: its routes no longer exist, even for the administrator', async () => {
+    for (const [method, path] of [['GET', '/api/billing/matching'], ['GET', '/api/billing/monday'], ['GET', '/api/billing/monday/boards'],
+      ['PUT', '/api/billing/monday/config'], ['POST', '/api/billing/monday/sync/preview']]) {
+      assert.equal((await call(method, path, { body: {} })).status, 404, `${method} ${path}`)
+    }
   })
 
   await t.test('a report with no date, or a future date, cannot be previewed', async () => {
@@ -197,110 +174,6 @@ test('the full simulated flow', { skip: SKIP }, async (t) => {
     assert.equal((await invoiceStatus('INV-1009')).balance_cents, '74975')
   })
 
-  await t.test('2. matching: eImmigration ID on the item links automatically; names never do', async () => {
-    const links = (await db.query("SELECT c.eimmigration_client_id AS eim, l.external_id, l.method FROM billing_client_links l JOIN billing_clients c ON c.id = l.client_id ORDER BY 1")).rows
-    assert.deepEqual(links.map((l) => [l.eim, l.external_id, l.method]), [
-      ['EIM-C-0001', '1001', 'external_id'], ['EIM-C-0002', '1002', 'external_id'],
-      ['EIM-C-0003', '1003', 'external_id'], ['EIM-C-0004', '1006', 'external_id'],
-    ])
-    const m = (await call('GET', '/api/billing/matching')).json
-    const cinco = m.clients.find((c) => c.eimmigrationClientId === 'EIM-C-0005')
-    assert.equal(cinco.status, 'ambiguous', 'exact name, still only a candidate')
-    assert.equal(cinco.candidates[0].itemId, '1013')
-    const anas = m.clients.filter((c) => c.name === 'Ana Ejemplo')
-    assert.equal(anas.length, 2)
-    for (const a of anas) {
-      assert.equal(a.status, 'ambiguous')
-      assert.deepEqual(a.candidates.map((x) => x.itemId).sort(), ['1014', '1015'], 'both same-name items offered, neither chosen')
-    }
-  })
-
-  await t.test('3. staff approve a match; the mapping persists', async () => {
-    const m = (await call('GET', '/api/billing/matching')).json
-    const cinco = m.clients.find((c) => c.eimmigrationClientId === 'EIM-C-0005')
-    assert.equal((await call('POST', `/api/billing/matching/${cinco.clientId}`, { cookie: staffCookie, body: { mondayItemId: '1013' } })).status, 403)
-    const r = await call('POST', `/api/billing/matching/${cinco.clientId}`, { body: { mondayItemId: '1013' } })
-    assert.equal(r.status, 201, r.text)
-    const taken = await call('POST', `/api/billing/matching/${cinco.clientId}`, { body: { mondayItemId: '1001' } })
-    assert.equal(taken.status, 409, 'an item linked to another client cannot be reused')
-  })
-
-  await t.test('a link or unlink is written whole or not at all; clicks reuse the board walk', async () => {
-    const m = (await call('GET', '/api/billing/matching')).json
-    const cinco = m.clients.find((c) => c.eimmigrationClientId === 'EIM-C-0005')
-    const linked = async () => (await db.query("SELECT 1 FROM billing_client_links WHERE system = 'monday' AND external_id = '1013'")).rowCount
-    const decisions = async () => (await db.query("SELECT COUNT(*)::int AS n FROM billing_match_decisions WHERE external_id = '1013'")).rows[0].n
-    const failDecisions = async (on) => db.query(on
-      ? `CREATE OR REPLACE FUNCTION cm_test_fail() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'test failure'; END $$ LANGUAGE plpgsql;
-         CREATE TRIGGER cm_test_fail BEFORE INSERT ON billing_match_decisions FOR EACH ROW EXECUTE FUNCTION cm_test_fail();`
-      : 'DROP TRIGGER cm_test_fail ON billing_match_decisions; DROP FUNCTION cm_test_fail();')
-
-    // Unlink fails at its second write: the link is still there.
-    await failDecisions(true)
-    try {
-      assert.equal((await call('DELETE', `/api/billing/matching/${cinco.clientId}/1013`)).status, 500)
-      assert.equal(await linked(), 1, 'not half unlinked')
-    } finally { await failDecisions(false) }
-    assert.equal((await call('DELETE', `/api/billing/matching/${cinco.clientId}/1013`)).status, 200)
-
-    // Link fails at its second write: no link without its decision.
-    const before = await decisions()
-    await failDecisions(true)
-    try {
-      assert.equal((await call('POST', `/api/billing/matching/${cinco.clientId}`, { body: { mondayItemId: '1013' } })).status, 500)
-      assert.equal(await linked(), 0, 'not half linked')
-    } finally { await failDecisions(false) }
-
-    const listItems = mock.listItems
-    let walks = 0
-    mock.listItems = (...args) => { walks++; return listItems.apply(mock, args) }
-    try {
-      assert.equal((await call('POST', `/api/billing/matching/${cinco.clientId}`, { body: { mondayItemId: '1013' } })).status, 201)
-      const afterFirst = walks
-      assert.equal((await call('POST', `/api/billing/matching/${cinco.clientId}`, { body: { mondayItemId: '1013' } })).json.alreadyLinked, true)
-      assert.equal(walks, afterFirst, 'a second click within a minute does not walk the board again')
-    } finally { mock.listItems = listItems }
-    assert.equal(await linked(), 1)
-    assert.equal(await decisions(), before + 1)
-  })
-
-  let syncJob
-  await t.test('4. sync preview proposes only real differences, on mapped columns only', async () => {
-    const pv = await call('POST', '/api/billing/monday/sync/preview')
-    assert.equal(pv.status, 200, pv.text)
-    syncJob = pv.json
-    assert.equal(syncJob.providerMode, 'mock')
-    const byItem = Object.fromEntries(syncJob.proposed.map((p) => [p.itemId, p]))
-    // Client 0004 (item 1006): overdue, $1,000.00 owed.
-    const c4 = byItem['1006'].changes
-    assert.equal(c4.find((c) => c.columnId === 'estado_pago').to, 'DUE')
-    assert.equal(c4.find((c) => c.columnId === 'saldo').to, '1000.00')
-    // Client 0001 (item 1001) is already "PAID" with 0: status/balance not re-written.
-    assert.ok(!byItem['1001'].changes.some((c) => c.columnId === 'estado_pago' || c.columnId === 'saldo'))
-    const touched = new Set(syncJob.proposed.flatMap((p) => p.changes.map((c) => c.columnId)))
-    for (const col of touched) assert.ok(['estado_pago', 'saldo', 'ultimo_pago', 'proximo_venc', 'ultima_sync'].includes(col), col)
-  })
-
-  await t.test('5. apply writes through the mock provider; a second sync changes nothing', async () => {
-    assert.equal((await call('POST', `/api/billing/monday/sync/${syncJob.jobId}/apply`, { cookie: staffCookie })).status, 403)
-    mock.clearWriteLog()
-    const ap = await call('POST', `/api/billing/monday/sync/${syncJob.jobId}/apply`)
-    assert.equal(ap.status, 200, ap.text)
-    assert.equal(ap.json.failed, 0)
-    assert.ok(ap.json.written > 0)
-    // The mock logs one entry per column written.
-    const log = mock.getWriteLog()
-    assert.equal(new Set(log.map((w) => w.itemId)).size, ap.json.written)
-    assert.equal(log.length, syncJob.proposed.reduce((n, p) => n + p.changes.length, 0), 'exactly the previewed changes')
-    for (const w of log) {
-      assert.ok(['estado_pago', 'saldo', 'ultimo_pago', 'proximo_venc', 'ultima_sync'].includes(w.columnId), `unrelated column ${w.columnId} written`)
-    }
-    const again = await call('POST', `/api/billing/monday/sync/${syncJob.jobId}/apply`)
-    assert.equal(again.status, 409, 'the same job cannot be applied twice')
-    const pv2 = await call('POST', '/api/billing/monday/sync/preview')
-    assert.equal(pv2.json.proposed.filter((p) => p.changes.length).length, 0, 'idempotent: nothing left to write')
-  })
-
   await t.test('6. re-importing the same file is a no-op', async () => {
     const before = (await db.query('SELECT COUNT(*)::int AS n FROM billing_invoice_revisions')).rows[0].n
     const r = await importFile(summaryCsv, 'invoice_summary.csv', { reportType: 'invoice_summary', reportDate: '2026-10-29' })
@@ -323,7 +196,7 @@ test('the full simulated flow', { skip: SKIP }, async (t) => {
     assert.equal(flagged, 0)
   })
 
-  await t.test('8. a newer full report showing a payment updates the invoice and monday', async () => {
+  await t.test('8. a newer full report showing a payment updates the invoice', async () => {
     const newer = summaryCsv.toString()
       .replace('INV-1004,6/1/2026,8/1/2026,"$1,200.00",$200.00,"$1,000.00",Overdue,,,,6/15/2026',
         'INV-1004,6/1/2026,8/1/2026,"$1,200.00","$1,200.00",$0.00,Paid,,,,10/30/2026')
@@ -336,12 +209,6 @@ test('the full simulated flow', { skip: SKIP }, async (t) => {
     const absent = (await db.query("SELECT status, not_in_latest_report FROM billing_invoices WHERE external_invoice_id = 'INV-1014'")).rows[0]
     assert.deepEqual(absent, { status: 'overdue', not_in_latest_report: true }, 'absent ≠ paid')
 
-    const pv = await call('POST', '/api/billing/monday/sync/preview')
-    const item = pv.json.proposed.find((p) => p.itemId === '1006')
-    assert.equal(item.changes.find((c) => c.columnId === 'estado_pago').to, 'PAID')
-    assert.equal(item.changes.find((c) => c.columnId === 'saldo').to, '0.00')
-    const ap = await call('POST', `/api/billing/monday/sync/${pv.json.jobId}/apply`)
-    assert.equal(ap.status, 200)
     const rev = (await db.query("SELECT COUNT(*)::int AS n FROM billing_invoice_revisions r JOIN billing_invoices i ON i.id = r.invoice_id WHERE i.external_invoice_id = 'INV-1004'")).rows[0].n
     assert.equal(rev, 2, 'history kept: original insert + correction')
   })
@@ -363,63 +230,13 @@ test('the full simulated flow', { skip: SKIP }, async (t) => {
     assert.equal((await invoiceStatus('INV-1003')).balance_cents, '55000', 'the later import stands')
   })
 
-  await t.test('a sync preview is refused after a link change, and after an import', async () => {
-    const pv = await call('POST', '/api/billing/monday/sync/preview')
-    // Link one of the "Ana Ejemplo" clients: billing figures for item 1015 change.
-    const m = (await call('GET', '/api/billing/matching')).json
-    const ana = m.clients.find((c) => c.eimmigrationClientId === 'EIM-C-0008')
-    assert.equal((await call('POST', `/api/billing/matching/${ana.clientId}`, { body: { mondayItemId: '1015' } })).status, 201)
-    const stale = await call('POST', `/api/billing/monday/sync/${pv.json.jobId}/apply`)
-    assert.equal(stale.status, 409)
-    assert.match(stale.json.error, /changed since this preview/)
-
-    const pv2 = await call('POST', '/api/billing/monday/sync/preview')
-    await importFile(summaryCsv.toString().replace('$400.00,$0.00,$400.00,Unpaid', '$400.00,$100.00,$300.00,Partial'), 'ana.csv', { reportType: 'invoice_summary', reportDate: '2026-11-02' })
-    const after = await call('POST', `/api/billing/monday/sync/${pv2.json.jobId}/apply`)
-    assert.equal(after.status, 409, 'an import approved after the preview supersedes it')
-  })
-
-  await t.test('against the real API with writes off, applying is a dry run and writes nothing', async () => {
-    const pv = await call('POST', '/api/billing-api/monday/sync/preview')
-    assert.equal(pv.status, 200, pv.text)
-    assert.equal(pv.json.dryRun, true)
-    assert.ok(pv.json.proposed.some((p) => p.changes.length), 'there is something it would write')
-    mock.clearWriteLog()
-    const ap = await call('POST', `/api/billing-api/monday/sync/${pv.json.jobId}/apply`)
-    assert.equal(ap.status, 200, ap.text)
-    assert.equal(ap.json.status, 'dry_run')
-    assert.equal(ap.json.written, 0)
-    assert.equal(mock.getWriteLog().length, 0)
-    // Bring the board up to date through the mock router for the next steps.
-    const pv2 = await call('POST', '/api/billing/monday/sync/preview')
-    assert.equal((await call('POST', `/api/billing/monday/sync/${pv2.json.jobId}/apply`)).status, 200)
-  })
-
-  await t.test('an apply that stops partway is marked failed, and one cut off long ago is swept', async () => {
-    const { applySync } = await import('./syncService.js')
-    const pv = await call('POST', '/api/billing/monday/sync/preview')
-    assert.equal(pv.status, 200, pv.text)
-    // The database fails after the job was claimed.
-    const broken = { query: (sql, args) => (/FROM billing_sync_items/.test(sql) ? Promise.reject(Object.assign(new Error('connection lost'), { code: '57P01' })) : db.query(sql, args)) }
-    await assert.rejects(applySync(broken, mock, pv.json.jobId, { actorId: null }), /connection lost/)
-    const job = (await db.query('SELECT status, error FROM billing_sync_jobs WHERE id = $1', [pv.json.jobId])).rows[0]
-    assert.equal(job.status, 'failed')
-    assert.match(job.error, /57P01/)
-
-    // A process that died mid-apply left this one 'applying'.
-    const pv2 = await call('POST', '/api/billing/monday/sync/preview')
-    await db.query(`UPDATE billing_sync_jobs SET status = 'applying', created_at = NOW() - INTERVAL '3 hours' WHERE id = $1`, [pv2.json.jobId])
-    await assert.rejects(applySync(db, mock, 999999, { actorId: null }), /not found/i)
-    assert.equal((await db.query('SELECT status FROM billing_sync_jobs WHERE id = $1', [pv2.json.jobId])).rows[0].status, 'failed')
-  })
-
-  await t.test('exceptions CSV lists skipped rows and client-match problems', async () => {
+  await t.test('exceptions CSV lists skipped rows', async () => {
     const jobs = (await call('GET', '/api/billing/imports')).json
     const firstJob = jobs.find((j) => j.status === 'applied' && j.filename === 'invoice_summary.csv')
     const csv = await call('GET', `/api/billing/imports/${firstJob.id}/exceptions.csv`)
     assert.equal(csv.status, 200)
     assert.match(csv.text, /INV-1013/)
-    assert.match(csv.text, /ambiguous/)
+    assert.doesNotMatch(csv.text, /Client match/, 'no monday.com match column')
   })
 
   await t.test('two genuine same-day payments without ids are both kept, and re-import keeps exactly two', async () => {
@@ -445,7 +262,7 @@ test('the full simulated flow', { skip: SKIP }, async (t) => {
   await t.test('audit trail records each step without client names', async () => {
     const actions = (await db.query('SELECT action, details FROM billing_audit_events ORDER BY id')).rows
     const names = new Set(actions.map((a) => a.action))
-    for (const a of ['import.uploaded', 'import.previewed', 'import.applied', 'match.approved', 'monday.config_saved', 'monday.sync_previewed', 'monday.sync_applied']) {
+    for (const a of ['import.uploaded', 'import.previewed', 'import.applied']) {
       assert.ok(names.has(a), a)
     }
     const dump = JSON.stringify(actions)

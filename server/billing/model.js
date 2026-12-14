@@ -1,6 +1,6 @@
 // Shared contract for the billing module. Every other billing file produces
 // or consumes these shapes, so the parsers, the reconciliation engine, the
-// monday.com sync and the UI agree without importing each other.
+// reminders and the UI agree without importing each other.
 //
 // Money is ALWAYS integer cents (Number, safe up to 2^53, i.e. far beyond any
 // invoice). Never a float dollar amount. Dates are 'YYYY-MM-DD' strings in the
@@ -133,29 +133,5 @@ export const PAYMENT_TYPES = ['payment', 'credit', 'adjustment', 'refund']
  * @property {Object<string, 'alias'|'manual'>} source  how each field was mapped
  */
 
-/**
- * Client summary pushed to monday.com. One per matched monday item.
- * @typedef {Object} ClientBillingSummary
- * @property {string} mondayItemId
- * @property {'paid'|'partial'|'unpaid'|'overdue'|'needs_review'|'no_invoices'} overallStatus
- * @property {number} outstandingCents
- * @property {string|null} lastPaymentDate
- * @property {string|null} nextDueDate
- * @property {string} syncedAt            ISO timestamp
- */
-
-/**
- * monday.com client-management provider interface. Implemented by
- * providers/monday/mock.js and providers/monday/api.js.
- *
- *   mode: 'mock' | 'api'
- *   validateConnection() → { ok, account?: {id,name}, user?: {id,name,email}, error? }
- *   listBoards() → [{ id, name, itemsCount }]
- *   getBoardColumns(boardId) → [{ id, title, type, settings }]
- *   listItems(boardId, { cursor?, limit? }) →
- *       { items: [{ id, name, columns: { [columnId]: { text, value } } }], cursor }
- *   updateItemColumns(boardId, itemId, columnValues) → { ok, itemId, error? }
- *       columnValues is the object passed to change_multiple_column_values.
- */
 
 export default { CANONICAL_FIELDS, FIELD_KEYS, REPORT_TYPES, INVOICE_STATUSES, PAYMENT_TYPES }

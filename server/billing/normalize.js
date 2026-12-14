@@ -58,6 +58,18 @@ export function paymentTypeFrom(text) {
 const collapse = (s) => s.replace(/\s+/g, ' ').trim()
 
 /** Yes / No in a report cell (either language), or null when it is neither. */
+/** Lowercase, strip accents and punctuation, collapse spaces. */
+export function normalizeName(name) {
+  if (name == null) return ''
+  return String(name)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
 export function yesOrNo(text) {
   const t = String(text ?? '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
   if (['yes', 'y', 'si', 's', 'true', 'x', '1', 'enrolled', 'on'].includes(t)) return true

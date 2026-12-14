@@ -173,8 +173,8 @@ test('activity log and team management', { skip: SKIP }, async (t) => {
   })
 
   await t.test('a refused attempt is logged as denied', async () => {
-    assert.equal((await call('PUT', '/api/billing/monday/config', { cookie: front, body: {} })).status, 403)
-    const r = await logged("actor_email = 'yoletty@example.test' AND action = 'monday.mapping_saved'")
+    assert.equal((await call('PUT', '/api/billing/reminders/settings', { cookie: front, body: {} })).status, 403)
+    const r = await logged("actor_email = 'yoletty@example.test' AND action = 'reminders.settings_changed'")
     assert.equal(r[0].outcome, 'denied')
   })
 
@@ -255,7 +255,7 @@ test('activity log and team management', { skip: SKIP }, async (t) => {
 
   await t.test('admin-only permissions cannot be handed to anyone else', async () => {
     const rita = (await db.query("SELECT id FROM admin_users WHERE email = 'rita@example.test'")).rows[0].id
-    for (const cap of ['team.manage', 'activity.view', 'monday.configure', 'integrations.view', 'integrations.manage']) {
+    for (const cap of ['team.manage', 'activity.view', 'integrations.view', 'integrations.manage']) {
       const r = await call('PUT', `/api/team/${rita}/capabilities/${cap}`, { cookie: dev, body: { state: 'grant' } })
       assert.equal(r.status, 400, cap)
       await assert.rejects(staffCli.run(db, 'grant', { email: 'rita@example.test', capability: cap }, () => {}), /admin role only/)

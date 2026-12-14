@@ -22,8 +22,8 @@ const invoice = (over = {}) => ({
 })
 const contact = (over = {}) => ({ phone: '15045550101', language: 'es', optedInAt: '2026-10-01T15:00:00Z', optedOutAt: null, firstName: 'Juan', ...over })
 
-function run({ invoices = [invoice()], contacts = new Map([[7, contact()]]), linked = new Set([7]), rules = [DUE_IN_3], existing = [], today = TODAY, staleAfterDays, firmConsent = null } = {}) {
-  return evaluateReminders({ invoices, contacts, linkedClientIds: linked, rules, existing, today, firmConsent, ...(staleAfterDays != null ? { staleAfterDays } : {}) })
+function run({ invoices = [invoice()], contacts = new Map([[7, contact()]]), rules = [DUE_IN_3], existing = [], today = TODAY, staleAfterDays, firmConsent = null } = {}) {
+  return evaluateReminders({ invoices, contacts, rules, existing, today, firmConsent, ...(staleAfterDays != null ? { staleAfterDays } : {}) })
 }
 const reasons = (r) => r.suppressed.map((s) => s.reason)
 const keys = (r) => r.candidates.map((c) => c.ruleKey)
@@ -207,7 +207,6 @@ test('suppression: each reason code', () => {
   assert.equal(only({ invoices: [invoice({ balanceCents: null })] }), 'no_balance')
   assert.equal(only({ invoices: [invoice({ notInLatestReport: true })] }), 'not_in_latest_report')
   assert.equal(only({ invoices: [invoice({ reportDate: null })] }), 'stale')
-  assert.equal(only({ linked: new Set() }), 'not_linked')
   assert.equal(only({ contacts: new Map() }), 'no_contact')
   assert.equal(only({ contacts: new Map([[7, contact({ phone: '555' })]]) }), 'no_contact')
   assert.equal(only({ contacts: new Map([[7, contact({ optedInAt: null })]]) }), 'no_opt_in')
@@ -267,10 +266,10 @@ test('firm policy still needs a number, and a recorded opt-in stays the stated b
 test('cancellation: a pending reminder resting on the firm policy is cancelled once the policy is off', () => {
   const rem = { obligationKey: obligationKey('INV-1', '2026-11-05'), ruleKey: 'due_in_3', state: 'approved' }
   const noOptIn = contact({ optedInAt: null })
-  assert.equal(cancellationReason(rem, invoice(), noOptIn, true, { today: TODAY, firmConsent: FIRM }), null)
-  assert.equal(cancellationReason(rem, invoice(), noOptIn, true, { today: TODAY }), 'opted_out')
+  assert.equal(cancellationReason(rem, invoice(), noOptIn, { today: TODAY, firmConsent: FIRM }), null)
+  assert.equal(cancellationReason(rem, invoice(), noOptIn, { today: TODAY }), 'opted_out')
   const stopped = contact({ optedInAt: null, optedOutAt: '2026-10-20T15:00:00Z' })
-  assert.equal(cancellationReason(rem, invoice(), stopped, true, { today: TODAY, firmConsent: FIRM }), 'opted_out')
+  assert.equal(cancellationReason(rem, invoice(), stopped, { today: TODAY, firmConsent: FIRM }), 'opted_out')
 })
 
 test('suppression is not flooded: only rules whose day (incl. grace) is today are reported', () => {
@@ -279,7 +278,7 @@ test('suppression is not flooded: only rules whose day (incl. grace) is today ar
 })
 
 test('staff_followup creates a task candidate with no message, even without WhatsApp consent', () => {
-  const r = run({ rules: [FOLLOWUP_14], invoices: [invoice({ status: 'overdue', dueDate: '2026-10-19' })], contacts: new Map(), linked: new Set() })
+  const r = run({ rules: [FOLLOWUP_14], invoices: [invoice({ status: 'overdue', dueDate: '2026-10-19' })], contacts: new Map() })
   assert.deepEqual(r.suppressed, [])
   assert.deepEqual(r.candidates, [{
     invoiceId: 10, externalInvoiceId: 'INV-1', clientId: 7, obligationKey: 'INV-1@2026-10-19', ruleKey: 'followup_14',
@@ -363,7 +362,7 @@ test('renderMessage throws when the body uses a placeholder with no declared par
 // ---- cancellation -----------------------------------------------------------
 
 const pending = (over = {}) => ({ obligationKey: 'INV-1@2026-11-05', ruleKey: 'due_in_3', state: 'approved', dueDate: '2026-11-05', ...over })
-const cancel = (rem, inv, c = contact(), linked = true, today = TODAY) => cancellationReason(rem, inv, c, linked, { today, staleAfterDays: 10 })
+const cancel = (rem, inv, c = contact(), today = TODAY) => cancellationReason(rem, inv, c, { today, staleAfterDays: 10 })
 
 test('cancellation: nothing to cancel when all is still true', () => {
   assert.equal(cancel(pending(), invoice()), null)
@@ -379,19 +378,17 @@ test('cancellation: each reason', () => {
   assert.equal(cancel(pending(), invoice({ dueDate: '2026-11-12' })), 'due_date_changed')
   assert.equal(cancel(pending(), invoice(), contact({ optedOutAt: '2026-10-20T00:00:00Z' })), 'opted_out')
   assert.equal(cancel(pending(), invoice(), null), 'opted_out')
-  assert.equal(cancel(pending(), invoice(), contact(), false), 'unlinked')
   assert.equal(cancel(pending(), invoice({ reportDate: '2026-10-01' })), 'stale')
   assert.equal(cancel(pending(), invoice({ notInLatestReport: true })), 'stale')
 })
 
-test('cancellation precedence: settled beats due_date_changed, opted_out, unlinked and stale', () => {
+test('cancellation precedence: settled beats due_date_changed, opted_out and stale', () => {
   const inv = invoice({ status: 'paid', balanceCents: 0, dueDate: '2026-12-01', reportDate: '2026-10-01' })
-  assert.equal(cancel(pending(), inv, contact({ optedOutAt: '2026-10-20T00:00:00Z' }), false), 'settled')
+  assert.equal(cancel(pending(), inv, contact({ optedOutAt: '2026-10-20T00:00:00Z' })), 'settled')
   assert.equal(cancel(pending(), invoice({ status: 'void', balanceCents: 0 })), 'void')
   assert.equal(cancel(pending(), invoice({ status: 'needs_review', balanceCents: 0 })), 'needs_review')
-  assert.equal(cancel(pending(), invoice({ dueDate: '2026-12-01' }), null, false), 'due_date_changed')
-  assert.equal(cancel(pending(), invoice(), null, false), 'opted_out')
-  assert.equal(cancel(pending(), invoice({ reportDate: '2026-10-01' }), contact(), false), 'unlinked')
+  assert.equal(cancel(pending(), invoice({ dueDate: '2026-12-01' }), null), 'due_date_changed')
+  assert.equal(cancel(pending(), invoice({ reportDate: '2026-10-01' }), null), 'opted_out')
 })
 
 test('cancellation only applies to pending reminders', () => {
@@ -503,9 +500,9 @@ test('a rule set to send clients on autopay nothing skips them and says why', ()
 test('a draft whose message no longer fits the client\'s autopay is cancelled', () => {
   const rem = { obligationKey: obligationKey('INV-1', '2026-11-05'), ruleKey: 'due_in_3', state: 'draft', templateKey: 'payment_due_soon' }
   const opts = { today: TODAY, rule: AUTOPAY_DUE }
-  assert.equal(cancellationReason(rem, invoice({ autopay: false }), contact(), true, opts), null)
-  assert.equal(cancellationReason(rem, invoice({ autopay: true }), contact(), true, opts), 'autopay_changed')
-  assert.equal(cancellationReason({ ...rem, templateKey: 'payment_autopay_reminder' }, invoice({ autopay: true }), contact(), true, opts), null)
+  assert.equal(cancellationReason(rem, invoice({ autopay: false }), contact(), opts), null)
+  assert.equal(cancellationReason(rem, invoice({ autopay: true }), contact(), opts), 'autopay_changed')
+  assert.equal(cancellationReason({ ...rem, templateKey: 'payment_autopay_reminder' }, invoice({ autopay: true }), contact(), opts), null)
   assert.equal(templateFor(FOLLOWUP_14, invoice({ autopay: true })), null, 'a staff task has no message to choose')
 })
 

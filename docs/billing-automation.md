@@ -10,12 +10,10 @@ builds on the site/portal/API split (`docs/architecture-split.md`).
 |---|---|---|
 | Import eImmigration exports (CSV, XLSX) | Portal → Billing → Imports | Upload, column mapping with sample values, report type, report date, staged preview, approve, cancel, history, exceptions CSV. Mappings are remembered per column layout. |
 | Reconciliation | server/billing/reconcile.js | Paid / partial / unpaid / overdue / void / needs review, in integer cents. Payment plans use the next installment's date. Missing invoices are never marked paid. Older reports never overwrite newer data. Re-importing a file changes nothing. |
-| Invoice list and detail | Billing → Invoices | Search, status filters, "not in latest report" filter, payments, change history, monday link. |
-| Overview | Billing → Overview | Verified outstanding, counts by status, upcoming payments, needs-attention list, last import, last sync (simulated syncs are labelled). |
-| Client matching | Billing → Client matching | Automatic only on an exact eImmigration ID in the mapped monday column; names are suggestions; manual links persist; one monday item per client. |
-| monday.com sync against a simulated board | Billing → monday.com | Board/column/label mapping, preview with before/after, apply, history. The mock board is synthetic and resets on restart. |
+| Invoice list and detail | Billing → Invoices | Search, status filters, "not in latest report" filter, payments, change history. |
+| Overview | Billing → Overview | Verified outstanding, counts by status, upcoming payments, needs-attention list, last import. |
 | Integrations status | Billing → Integrations | Cards never turn green on environment variables alone. |
-| Roles | `server/auth/capabilities.js` | Every route needs a capability (`billing.import`, `.reconcile`, `.sync`, `.reminders`, `.configure`, …). `admin` (existing accounts, including office@camulaw.com) keeps everything; `billing_paralegal` does imports, matching, sync and reminders; `front_desk` reads payment status only. Change accounts with `server/scripts/staff.js`, never SQL: see docs/staff-accounts.md. |
+| Roles | `server/auth/capabilities.js` | Every route needs a capability (`billing.import`, `.reminders`, `.configure`, …). `admin` (existing accounts, including office@camulaw.com) keeps everything; `billing_paralegal` does imports and reminders; `front_desk` reads payment status only. Change accounts with `server/scripts/staff.js`, never SQL: see docs/staff-accounts.md. |
 | Retention | server/index.js | Raw uploaded files are deleted after `BILLING_UPLOAD_RETENTION_DAYS` (30). |
 
 | Payment reminders (simulated) | Billing → Reminders | Rules (switched off by default) create **drafts** only; staff approve each one; a client on a payment plan is reminded of the next installment amount (never the whole balance), and gets no message if the report gives no installment amount; approved reminders go out inside sending hours; delivery and read receipts are tracked; pending reminders are cancelled automatically when a newer report shows payment, the due date moves, the invoice needs review or the client opts out. Sending goes to a simulator until Meta is set up. |
@@ -33,47 +31,20 @@ builds on the site/portal/API split (`docs/architecture-split.md`).
 3. Check each column against the sample values. Fix any wrong guess. Choose
    what the report contains and the date it was generated.
 4. Preview. Review the "Problems" rows: skipped rows (errors), invoices
-   needing review, clients needing a match.
+   needing review.
 5. Approve. Download the exceptions CSV for anything to fix in eImmigration.
-6. Billing → Client matching: link any new clients.
-7. Billing → monday.com → Preview changes → Apply.
+6. Billing → Reminders: approve the drafts the new report produced.
 
-## 3. Activating monday.com
+## 3. monday.com is not used
 
-Needs: a monday.com account with access to the client board.
-
-1. Create an API token: monday.com avatar → Developers → My access tokens
-   (personal token). Prefer a dedicated integration user with access to only
-   the client board, so the token cannot read or change anything else.
-2. On the API service (Railway → Variables):
-   - `MONDAY_PROVIDER=api`
-   - `MONDAY_API_TOKEN=<token>`
-   - `MONDAY_API_VERSION=2026-07` (current stable when this was written;
-     check developer.monday.com/api-reference/docs/api-versioning)
-   - leave `MONDAY_WRITES_ENABLED` unset for now
-3. Billing → Integrations should show "Not verified". Billing → monday.com →
-   Check connection. It should show the account and turn the card green.
-4. Choose the client board. Map the columns. The board needs, created by a
-   monday admin beforehand (the app never creates or restructures columns):
-   - a **status** column with labels for the payment states the firm wants
-     written (paid, partially paid, unpaid, overdue, needs review, no
-     invoices; labels in any language). A state can be left without a label:
-     clients in that state keep whatever Status shows. Labels the team sets
-     by hand (on hold, autopay, ...) can be ticked under "Labels the sync
-     never changes": a client showing one keeps it, while their balance and
-     dates still update.
-   - a **numbers** column for the outstanding balance
-   - two **date** columns (last payment, next due)
-   - optionally a date or text column for "last billing sync"
-   - ideally a **text** column holding each client's eImmigration client ID,
-     so clients link automatically
-5. Preview a sync. It is a dry run while writes are off. Check a few items
-   against monday.com by hand.
-6. When satisfied, set `MONDAY_WRITES_ENABLED=true` and redeploy. Apply a
-   small sync first.
-
-Rollback: unset `MONDAY_WRITES_ENABLED` (every apply becomes a dry run), or
-set `MONDAY_PROVIDER=mock`.
+The eImmigration report is the only source of truth. Nothing reads from or
+writes to monday.com: a client is reminded when the report shows an
+outstanding invoice and the client has a WhatsApp number and consent, whether
+or not they are on any monday.com board. The portal pages for client matching
+and the board sync were removed in December 2026. The old link and sync
+tables (`billing_client_links`, `billing_match_decisions`, `billing_sync_jobs`,
+`billing_sync_items`) were left in the database untouched and are no longer
+read. The `MONDAY_*` variables can be deleted from Railway.
 
 ## 3b. Activating WhatsApp sending
 
@@ -212,14 +183,9 @@ eImmigration exports
 5. How are voided invoices, credits, refunds and write-offs shown?
 6. Is there a "generated on" date in the file, or should staff enter it?
 
-monday.com
-7. Which board holds the clients, and is it one item per client or one per case?
-8. Which existing columns should show payment status, balance, last payment and
-   next due date? Do those columns exist yet? What are the exact status labels?
-9. Can the board get a column with each client's eImmigration client ID? (This
-   is what lets clients link automatically instead of by hand.)
-10. Who should be able to approve imports and syncs (admin) and who should only
-    view (staff)? Which email addresses?
+Access
+10. Who should be able to approve imports (admin) and who should only view
+    (staff)? Which email addresses?
 
 WhatsApp
 11. Who has admin access to the firm's Meta Business account and the WhatsApp
@@ -249,10 +215,6 @@ Policy
   entry count.
 - Logs and audit events carry ids and counts, never client names, amounts or
   message text.
-- monday.com writes go only to mapped columns, only after a preview, only by an
-  admin, only once per preview, and only when `MONDAY_WRITES_ENABLED=true` for
-  the real API. A failed real call is an error, never mock data.
-- The monday token is server-only and is scrubbed from error messages.
 - Never upload real client exports to a local or staging database that is not
   as protected as production. Test fixtures in `server/fixtures/billing` are
   synthetic.
@@ -270,9 +232,9 @@ covers numbers from the report and the firm-wide consent policy end to end.
 cd server && npm test
 ```
 
-Runs the parsers, mapping, normalisation, reconciliation, matching, monday
-providers and sync builder (234 tests). The end-to-end flow (22 steps over the
-real HTTP API and Postgres) runs when a test database is given:
+Runs the parsers, mapping, normalisation, reconciliation and reminder engine.
+The end-to-end flows (over the real HTTP API and Postgres) run when a test
+database is given:
 
 ```bash
 createdb camulaw_billing_test

@@ -181,9 +181,10 @@ function isLaterStage(later, earlier) {
  * Suppression precedence for one (invoice, rule) whose day (incl. grace) is
  * today — the first match is reported:
  *   rule_disabled, void, paid, needs_review, no_balance, not_in_latest_report,
- *   stale, not_linked, no_contact, opted_out, no_opt_in, already_handled.
- * staff_followup rules skip the four messaging checks (linked, contact,
- * opt-out, opt-in): they create a task for staff, not a message.
+ *   stale, no_contact, opted_out, no_opt_in, already_handled.
+ * staff_followup rules skip the messaging checks (contact, opt-out,
+ * opt-in): they create a task for staff, not a message. The eImmigration
+ * report is the only source: no other system has to know the client.
  * no_due_date is reported once per open invoice (ruleKey null), because
  * without a due date no rule has a day.
  * A status that does not fit the trigger (after_due needs 'overdue',
@@ -192,7 +193,7 @@ function isLaterStage(later, earlier) {
  *
  * @returns {{ candidates: object[], suppressed: object[] }}
  */
-export function evaluateReminders({ invoices, contacts, linkedClientIds, rules, existing = [], today, staleAfterDays = 10, firmConsent = null }) {
+export function evaluateReminders({ invoices, contacts, rules, existing = [], today, staleAfterDays = 10, firmConsent = null }) {
   toUtcMs(today)
   const handled = new Set(existing.map((r) => `${r.obligationKey}|${r.ruleKey}`))
   const rulesByKey = new Map(rules.map((r) => [r.key, r]))
@@ -237,7 +238,6 @@ export function evaluateReminders({ invoices, contacts, linkedClientIds, rules, 
       else if (inv.notInLatestReport) reason = 'not_in_latest_report'
       else if (!inv.reportDate || inv.reportDate < staleBefore) reason = 'stale'
       else if (messaging && amountDueCents(inv) == null) reason = 'no_installment_amount'
-      else if (messaging && !linkedClientIds.has(inv.clientId)) reason = 'not_linked'
       else if (messaging && (!contact || !normalizePhone(contact.phone))) reason = 'no_contact'
       else if (messaging && isOptedOut(contact)) reason = 'opted_out'
       else if (messaging && !hasConsent(contact, firmConsent)) reason = 'no_opt_in'
@@ -330,13 +330,12 @@ export function renderMessage(template, language, params) {
  *   no_balance    balance unknown or negative
  *   due_date_changed  the obligation moved (new installment / new date)
  *   opted_out     opted out, or no usable contact / opt-in any more
- *   unlinked      monday link removed or no longer resolved
  *   stale         report older than staleAfterDays, or invoice absent from
  *                 the latest full report
  * settled precedes due_date_changed: paying an installment usually moves the
  * next installment date, and "paid" is the truth staff need to see.
  */
-export function cancellationReason(reminder, invoice, contact, linked, { today, staleAfterDays = 10, firmConsent = null, rule = null } = {}) {
+export function cancellationReason(reminder, invoice, contact, { today, staleAfterDays = 10, firmConsent = null, rule = null } = {}) {
   if (!PENDING_STATES.includes(reminder.state)) return null
   let reason = null
   if (!invoice || invoice.status === 'void') reason = 'void'
@@ -345,7 +344,6 @@ export function cancellationReason(reminder, invoice, contact, linked, { today, 
   else if (invoice.balanceCents == null || invoice.balanceCents < 0) reason = 'no_balance'
   else if (reminder.obligationKey !== obligationKey(invoice.externalInvoiceId, relevantDueDate(invoice))) reason = 'due_date_changed'
   else if (!contact || !normalizePhone(contact.phone) || !hasConsent(contact, firmConsent) || isOptedOut(contact)) reason = 'opted_out'
-  else if (!linked) reason = 'unlinked'
   else if (invoice.notInLatestReport || !invoice.reportDate || invoice.reportDate < addDays(today, -staleAfterDays)) reason = 'stale'
   // Drafted before the client's autopay (or the rule's autopay setting)
   // changed: the message it holds is no longer the one they should get.

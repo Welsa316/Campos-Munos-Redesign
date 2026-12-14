@@ -3,8 +3,7 @@
 // Every route needs a signed-in staff session and names the capability it
 // requires (server/auth/capabilities.js): reading the invoice list needs
 // billing.status, the rest of billing's records billing.view, and each kind
-// of change its own capability (billing.import, .reconcile, .sync,
-// .reminders, .configure). The cross-origin write check in httpSecurity.js
+// of change its own capability (billing.import, .reminders, .configure). The cross-origin write check in httpSecurity.js
 // applies to all of it.
 //
 // Logs carry ids and counts only.
@@ -18,11 +17,6 @@ import { escapeCsvField } from '../utils/sanitize.js'
 import {
   createImportJob, previewImport, approveImport, cancelImport, MAX_UPLOAD_BYTES, ImportError, todayInFirmTz,
 } from '../billing/importService.js'
-import {
-  getMondayConfig, saveMondayConfig, loadMatchContext, previewSync, applySync, SyncError, writesEnabled,
-} from '../billing/syncService.js'
-import { matchClient, loadLinks } from '../billing/matching.js'
-import { createMondayProvider } from '../billing/providers/monday/index.js'
 import { createFileImportBillingProvider, createEImmigrationApiProvider } from '../billing/providers/billing/index.js'
 import { audit } from '../billing/audit.js'
 import {
@@ -39,25 +33,10 @@ import { emailCard } from '../utils/emailConfig.js'
 
 const idParam = (name) => param(name).isInt({ min: 1, max: 2147483647 }).withMessage('Invalid id')
 
-export function createBillingRouter({ db = null, env = process.env, mondayProvider = null, whatsappProvider = null, now = () => new Date() } = {}) {
+export function createBillingRouter({ db = null, env = process.env, whatsappProvider = null, now = () => new Date() } = {}) {
   const router = Router()
   const pool = () => db || getPool()
   const fileSource = createFileImportBillingProvider()
-
-  // One provider per process: the mock keeps its synthetic board in memory,
-  // so creating it per request would forget every simulated write.
-  let monday = mondayProvider
-  let mondayError = null
-  const getMonday = () => {
-    if (monday) return monday
-    try {
-      monday = createMondayProvider(env)
-    } catch (err) {
-      mondayError = err.message
-      throw new SyncError(`monday.com is misconfigured: ${err.message}`, 503, 'monday_config')
-    }
-    return monday
-  }
 
   // WhatsApp sender, one per process. The mock reports its simulated
   // receipts through the same handler as Meta's webhook.
@@ -89,12 +68,8 @@ export function createBillingRouter({ db = null, env = process.env, mondayProvid
     try {
       await fn(req, res)
     } catch (err) {
-      if (err instanceof ImportError || err instanceof SyncError || err instanceof ReminderError) {
+      if (err instanceof ImportError || err instanceof ReminderError) {
         return res.status(err.status).json({ error: err.message, code: err.code })
-      }
-      if (err?.name === 'MondayApiError') {
-        req.log?.warn({ code: err.code, status: err.status }, 'monday.com call failed')
-        return res.status(502).json({ error: 'monday.com did not accept the request. Check the connection on the Settings tab.', code: err.code })
       }
       req.log?.error({ err }, 'Billing route error')
       res.status(500).json({ error: 'Internal server error' })
@@ -105,7 +80,7 @@ export function createBillingRouter({ db = null, env = process.env, mondayProvid
 
   router.get('/overview', need('billing.view'), wrap(async (_req, res) => {
     const db = pool()
-    const [totals, upcoming, attention, lastImport, lastSync, unmatched, mondayCfg, drafts] = await Promise.all([
+    const [totals, upcoming, attention, lastImport, drafts] = await Promise.all([
       db.query(`SELECT status, COUNT(*)::int AS n, COALESCE(SUM(CASE WHEN balance_cents > 0 THEN balance_cents END), 0)::bigint AS owed
                   FROM billing_invoices GROUP BY status`),
       db.query(`SELECT external_invoice_id, client_name, COALESCE(next_installment_date, due_date) AS due, balance_cents
@@ -119,11 +94,6 @@ export function createBillingRouter({ db = null, env = process.env, mondayProvid
                   FROM billing_invoices`),
       db.query(`SELECT id, filename, report_type, report_date, applied_at, stats FROM billing_import_jobs
                  WHERE status = 'applied' ORDER BY applied_at DESC LIMIT 1`),
-      db.query(`SELECT id, provider_mode, status, dry_run, applied_at, stats FROM billing_sync_jobs
-                 WHERE status IN ('applied', 'dry_run', 'failed') ORDER BY applied_at DESC NULLS LAST LIMIT 1`),
-      db.query(`SELECT COUNT(*)::int AS n FROM billing_clients c
-                 WHERE NOT EXISTS (SELECT 1 FROM billing_client_links l WHERE l.client_id = c.id)`),
-      getMondayConfig(db),
       // Drafts a rule created that wait for a person to approve (Home card).
       db.query(`SELECT COUNT(*)::int AS n, MIN(created_at) AS oldest FROM billing_reminders WHERE state = 'draft'`),
     ])
@@ -133,10 +103,8 @@ export function createBillingRouter({ db = null, env = process.env, mondayProvid
       verifiedOutstandingCents: verifiedOwed,
       byStatus,
       upcoming: upcoming.rows.map((r) => ({ invoiceId: r.external_invoice_id, clientName: r.client_name, dueDate: r.due, balanceCents: Number(r.balance_cents) })),
-      attention: { ...attention.rows[0], unmatchedClients: unmatched.rows[0].n },
+      attention: attention.rows[0],
       lastImport: lastImport.rows[0] || null,
-      lastSync: lastSync.rows[0] || null,
-      monday: { configured: Boolean(mondayCfg?.boardId), mode: env.MONDAY_PROVIDER === 'api' ? 'api' : 'mock' },
       remindersAwaitingApproval: { count: drafts.rows[0].n, oldest: drafts.rows[0].oldest },
     })
   }))
@@ -180,10 +148,9 @@ export function createBillingRouter({ db = null, env = process.env, mondayProvid
       [req.params.id]
     )).rows[0]
     if (!inv) return res.status(404).json({ error: 'Invoice not found' })
-    const [payments, revisions, links] = await Promise.all([
+    const [payments, revisions] = await Promise.all([
       db.query('SELECT id, external_payment_id, payment_date, amount_cents, payment_type, method, reference FROM billing_payments WHERE external_invoice_id = $1 ORDER BY payment_date NULLS LAST, id', [inv.external_invoice_id]),
       db.query('SELECT id, import_job_id, changes, created_at FROM billing_invoice_revisions WHERE invoice_id = $1 ORDER BY created_at DESC LIMIT 50', [inv.id]),
-      inv.client_id ? db.query("SELECT external_id, external_label, method FROM billing_client_links WHERE client_id = $1 AND system = 'monday'", [inv.client_id]) : { rows: [] },
     ])
     res.json({
       ...invoiceJson(inv),
@@ -195,7 +162,6 @@ export function createBillingRouter({ db = null, env = process.env, mondayProvid
       lastPaymentDate: inv.last_payment_date,
       payments: payments.rows.map((p) => ({ ...p, amount_cents: Number(p.amount_cents) })),
       revisions: revisions.rows,
-      mondayLinks: links.rows,
     })
   }))
 
@@ -245,33 +211,29 @@ export function createBillingRouter({ db = null, env = process.env, mondayProvid
     job.duplicateOf = duplicate
     const filter = String(req.query.filter || '')
     const conds = ['job_id = $1']
-    if (filter === 'problems') conds.push(`(action IN ('skip', 'stale') OR jsonb_array_length(issues) > 0 OR match_status IN ('ambiguous', 'unmatched', 'no_client_id'))`)
+    if (filter === 'problems') conds.push(`(action IN ('skip', 'stale') OR jsonb_array_length(issues) > 0)`)
     else if (['insert', 'update', 'unchanged', 'skip', 'stale'].includes(filter)) conds.push(`action = '${filter}'`)
     const rows = (await db.query(
-      `SELECT row_number, kind, record, issues, action, changes, match_status FROM billing_import_rows
+      `SELECT row_number, kind, record, issues, action, changes FROM billing_import_rows
         WHERE ${conds.join(' AND ')} ORDER BY row_number, kind LIMIT 500`, [req.params.id]
     )).rows
     res.json({ ...job, rows })
   }))
 
   router.post('/imports/:id/preview', need('billing.import'), idParam('id'), validate, wrap(async (req, res) => {
-    const db = pool()
-    const matchContext = await loadMatchContext(db, safeMonday(), req.log)
-    const result = await previewImport(db, Number(req.params.id), {
+    const result = await previewImport(pool(), Number(req.params.id), {
       mapping: req.body?.mapping || null,
       reportType: req.body?.reportType || null,
       reportDate: req.body?.reportDate || null,
       actorId: actor(req),
-      matchContext,
       now: now(),
     })
-    res.json({ ...result, mondayMatching: { available: matchContext.available, reason: matchContext.reason || null } })
+    res.json(result)
   }))
 
   router.post('/imports/:id/approve', need('billing.import'), idParam('id'), validate, wrap(async (req, res) => {
     const db = pool()
-    const matchContext = await loadMatchContext(db, safeMonday(), req.log)
-    const result = await approveImport(db, Number(req.params.id), { actorId: actor(req), matchContext })
+    const result = await approveImport(db, Number(req.params.id), { actorId: actor(req) })
     // A newer report may have settled or re-dated something a reminder is
     // waiting to chase: cancel those before anyone can approve or send them.
     result.remindersCancelled = (await cancelIneligible(db, { now: now(), actorId: actor(req) })).cancelled
@@ -285,219 +247,22 @@ export function createBillingRouter({ db = null, env = process.env, mondayProvid
 
   router.get('/imports/:id/exceptions.csv', need('billing.view'), idParam('id'), validate, wrap(async (req, res) => {
     const rows = (await pool().query(
-      `SELECT row_number, kind, record, issues, action, match_status FROM billing_import_rows
-        WHERE job_id = $1 AND (action IN ('skip', 'stale') OR jsonb_array_length(issues) > 0 OR match_status IN ('ambiguous', 'unmatched', 'no_client_id'))
+      `SELECT row_number, kind, record, issues, action FROM billing_import_rows
+        WHERE job_id = $1 AND (action IN ('skip', 'stale') OR jsonb_array_length(issues) > 0)
         ORDER BY row_number, kind`, [req.params.id]
     )).rows
-    const header = ['Row', 'Type', 'Invoice ID', 'Payment ID', 'Client ID', 'Client name', 'Action', 'Client match', 'Problems']
+    const header = ['Row', 'Type', 'Invoice ID', 'Payment ID', 'Client ID', 'Client name', 'Action', 'Problems']
     const lines = [header.map(escapeCsvField).join(',')]
     for (const r of rows) {
       const input = r.record?.input || {}
       const problems = [...(r.issues || []).map((i) => `${i.severity}: ${i.message}`), r.record?.reason].filter(Boolean).join(' | ')
-      lines.push([r.row_number, r.kind, input.externalInvoiceId, input.externalPaymentId, input.externalClientId, input.clientName, r.action, r.match_status, problems]
+      lines.push([r.row_number, r.kind, input.externalInvoiceId, input.externalPaymentId, input.externalClientId, input.clientName, r.action, problems]
         .map((v) => escapeCsvField(v == null ? '' : String(v))).join(','))
     }
     res.setHeader('Content-Type', 'text/csv; charset=utf-8')
     res.setHeader('Content-Disposition', `attachment; filename="import-${req.params.id}-exceptions.csv"`)
     res.setHeader('Cache-Control', 'no-store')
     res.send('﻿' + lines.join('\r\n'))
-  }))
-
-  // --- matching ------------------------------------------------------------------
-
-  // billing.reconcile only: it reads the whole monday board (every item
-  // name, not just billing clients) and spends API budget on each load.
-  router.get('/matching', need('billing.reconcile'), wrap(async (req, res) => {
-    const db = pool()
-    const matchContext = await loadMatchContext(db, safeMonday(), req.log)
-    const { links, linkedItemIds } = await loadLinks(db)
-    const clients = (await db.query(
-      `SELECT c.id, c.eimmigration_client_id, c.display_name,
-              COUNT(i.id)::int AS invoices, COALESCE(SUM(CASE WHEN i.balance_cents > 0 THEN i.balance_cents END), 0)::bigint AS owed
-         FROM billing_clients c LEFT JOIN billing_invoices i ON i.client_id = c.id
-        GROUP BY c.id ORDER BY c.display_name NULLS LAST, c.id`
-    )).rows
-    const out = clients.map((c) => {
-      const m = matchClient(
-        { id: Number(c.id), eimmigrationClientId: c.eimmigration_client_id, displayName: c.display_name },
-        { links, linkedItemIds, items: matchContext.items, eimIdColumnId: matchContext.eimIdColumnId },
-      )
-      return {
-        clientId: Number(c.id), eimmigrationClientId: c.eimmigration_client_id, name: c.display_name,
-        invoices: c.invoices, owedCents: Number(c.owed), ...m,
-        linked: (links.get(Number(c.id)) || []),
-      }
-    })
-    const noClientId = (await db.query(
-      `SELECT COUNT(*)::int AS n FROM billing_invoices WHERE client_id IS NULL AND status <> 'void'`
-    )).rows[0].n
-    res.json({
-      board: matchContext.available ? { items: matchContext.items.map((it) => ({ id: it.id, name: it.name })) } : null,
-      mondayStatus: matchContext.available ? 'available' : matchContext.reason,
-      clients: out,
-      invoicesWithoutClientId: noClientId,
-    })
-  }))
-
-  // The board's items, for checking a link made by hand. Walking the board
-  // costs monday.com a request per page, so clicks within a minute reuse the
-  // last walk; an item missing from it is looked up afresh before the link
-  // is refused (it may have just been added).
-  const ITEMS_TTL_MS = 60 * 1000
-  let boardItems = null
-  const findBoardItem = async (db, itemId, log) => {
-    const boardId = (await getMondayConfig(db))?.boardId ?? null
-    if (boardItems && boardItems.boardId === boardId && Date.now() - boardItems.at < ITEMS_TTL_MS) {
-      const hit = boardItems.items.get(itemId)
-      if (hit) return hit
-    }
-    const ctx = await loadMatchContext(db, safeMonday(), log)
-    boardItems = ctx.available ? { boardId, at: Date.now(), items: new Map(ctx.items.map((it) => [it.id, it])) } : null
-    return boardItems?.items.get(itemId) ?? null
-  }
-
-  // The link, the decision and the audit row are written together or not at all.
-  const inTransaction = async (fn) => {
-    const client = await pool().connect()
-    try {
-      await client.query('BEGIN')
-      const out = await fn(client)
-      await client.query('COMMIT')
-      return out
-    } catch (err) {
-      await client.query('ROLLBACK').catch(() => {})
-      throw err
-    } finally {
-      client.release()
-    }
-  }
-
-  router.post('/matching/:clientId', need('billing.reconcile'), idParam('clientId'), validate, wrap(async (req, res) => {
-    const db = pool()
-    const itemId = String(req.body?.mondayItemId || '').trim()
-    if (!itemId) return res.status(400).json({ error: 'Choose a monday.com item' })
-    const client = (await db.query('SELECT id FROM billing_clients WHERE id = $1', [req.params.clientId])).rows[0]
-    if (!client) return res.status(404).json({ error: 'Client not found' })
-    // The item must really exist on the configured board.
-    const item = await findBoardItem(db, itemId, req.log)
-    if (!item) return res.status(422).json({ error: 'That item is not on the configured monday.com board' })
-    const outcome = await inTransaction(async (tx) => {
-      const inserted = await tx.query(
-        `INSERT INTO billing_client_links (client_id, system, external_id, external_label, method, approved_by)
-         VALUES ($1, 'monday', $2, $3, 'manual', $4) ON CONFLICT (system, external_id) DO NOTHING`,
-        [client.id, itemId, item.name, actor(req)]
-      )
-      if (!inserted.rowCount) {
-        const owner = (await tx.query("SELECT client_id FROM billing_client_links WHERE system = 'monday' AND external_id = $1", [itemId])).rows[0]
-        return owner && Number(owner.client_id) !== Number(client.id) ? 'taken' : 'already'
-      }
-      await tx.query(
-        `INSERT INTO billing_match_decisions (client_id, decision, system, external_id, decided_by) VALUES ($1, 'approve', 'monday', $2, $3)`,
-        [client.id, itemId, actor(req)]
-      )
-      await audit(tx, { actorId: actor(req), action: 'match.approved', entityType: 'client', entityId: client.id, details: { mondayItemId: itemId } })
-      return 'linked'
-    })
-    if (outcome === 'taken') return res.status(409).json({ error: 'That monday.com item is already linked to another client. Unlink it first.' })
-    if (outcome === 'already') return res.json({ ok: true, alreadyLinked: true })
-    res.status(201).json({ ok: true })
-  }))
-
-  router.delete('/matching/:clientId/:itemId', need('billing.reconcile'), idParam('clientId'), validate, wrap(async (req, res) => {
-    const db = pool()
-    const removed = await inTransaction(async (tx) => {
-      const { rowCount } = await tx.query(
-        "DELETE FROM billing_client_links WHERE client_id = $1 AND system = 'monday' AND external_id = $2",
-        [req.params.clientId, req.params.itemId]
-      )
-      if (!rowCount) return false
-      await tx.query(
-        `INSERT INTO billing_match_decisions (client_id, decision, system, external_id, decided_by) VALUES ($1, 'unlink', 'monday', $2, $3)`,
-        [req.params.clientId, req.params.itemId, actor(req)]
-      )
-      await audit(tx, { actorId: actor(req), action: 'match.unlinked', entityType: 'client', entityId: req.params.clientId, details: { mondayItemId: req.params.itemId } })
-      return true
-    })
-    if (!removed) return res.status(404).json({ error: 'Link not found' })
-    // After the commit: pending reminders for the unlinked client are
-    // cancelled now; the dispatcher re-checks before any send regardless.
-    await cancelIneligible(db, { now: now(), actorId: actor(req) })
-    res.json({ ok: true })
-  }))
-
-  // --- monday.com ------------------------------------------------------------------
-
-  router.get('/monday', need('billing.view'), wrap(async (_req, res) => {
-    const db = pool()
-    const cfg = await getMondayConfig(db)
-    const check = (await db.query("SELECT * FROM billing_integration_checks WHERE provider = 'monday'")).rows[0] || null
-    const history = (await db.query(
-      `SELECT j.id, j.provider_mode, j.status, j.dry_run, j.stats, j.error, j.created_at, j.applied_at, u.email AS applied_by
-         FROM billing_sync_jobs j LEFT JOIN admin_users u ON u.id = j.applied_by
-        ORDER BY j.created_at DESC LIMIT 30`
-    )).rows
-    res.json({
-      mode: env.MONDAY_PROVIDER === 'api' ? 'api' : 'mock',
-      writesEnabled: writesEnabled(env),
-      configError: mondayError,
-      // The mapping itself is the administrator's; everyone else only needs
-      // to know whether a board is chosen (to offer the sync).
-      config: can(_req, 'monday.configure') ? cfg : cfg && { boardId: cfg.boardId },
-      lastCheck: check,
-      history,
-    })
-  }))
-
-  router.post('/monday/check', need('monday.configure'), wrap(async (req, res) => {
-    const provider = getMonday()
-    let result
-    try {
-      result = await provider.validateConnection()
-    } catch (err) {
-      result = { ok: false, error: err.code || 'connection_failed' }
-    }
-    await pool().query(
-      `INSERT INTO billing_integration_checks (provider, mode, ok, detail, checked_at) VALUES ('monday', $1, $2, $3, NOW())
-       ON CONFLICT (provider) DO UPDATE SET mode = EXCLUDED.mode, ok = EXCLUDED.ok, detail = EXCLUDED.detail, checked_at = NOW()`,
-      [provider.mode, Boolean(result.ok), JSON.stringify({ account: result.account?.name ?? null, error: result.error ?? null })]
-    )
-    res.json({ mode: provider.mode, ...result })
-  }))
-
-  router.get('/monday/boards', need('monday.configure'), wrap(async (_req, res) => {
-    res.json(await getMonday().listBoards())
-  }))
-
-  router.get('/monday/boards/:boardId/columns', need('monday.configure'), wrap(async (req, res) => {
-    const provider = getMonday()
-    const [columns, items] = await Promise.all([
-      provider.getBoardColumns(String(req.params.boardId)),
-      provider.listItems(String(req.params.boardId), { limit: 5 }).then((r) => r.items).catch(() => []),
-    ])
-    res.json({ columns, sampleItems: items.map((it) => ({ id: it.id, name: it.name })) })
-  }))
-
-  router.put('/monday/config', need('monday.configure'), wrap(async (req, res) => {
-    const saved = await saveMondayConfig(pool(), getMonday(), req.body || {}, { actorId: actor(req) })
-    res.json(saved)
-  }))
-
-  router.post('/monday/sync/preview', need('billing.sync'), wrap(async (req, res) => {
-    res.json(await previewSync(pool(), getMonday(), { actorId: actor(req), env, now: now() }))
-  }))
-
-  router.post('/monday/sync/:jobId/apply', need('billing.sync'), idParam('jobId'), validate, wrap(async (req, res) => {
-    const result = await applySync(pool(), getMonday(), Number(req.params.jobId), { actorId: actor(req), env, now: now() })
-    req.log?.info({ jobId: result.jobId, written: result.written, failed: result.failed, dryRun: result.dryRun }, 'monday.com sync applied')
-    res.json(result)
-  }))
-
-  router.get('/monday/sync/:jobId', need('billing.view'), idParam('jobId'), validate, wrap(async (req, res) => {
-    const db = pool()
-    const job = (await db.query('SELECT * FROM billing_sync_jobs WHERE id = $1', [req.params.jobId])).rows[0]
-    if (!job) return res.status(404).json({ error: 'Sync not found' })
-    const items = (await db.query('SELECT item_id, item_name, changes, outcome, error FROM billing_sync_items WHERE job_id = $1 ORDER BY id', [job.id])).rows
-    res.json({ ...job, items })
   }))
 
   // --- reminders (WhatsApp) -------------------------------------------------------
@@ -604,7 +369,6 @@ export function createBillingRouter({ db = null, env = process.env, mondayProvid
       `SELECT c.id AS client_id, c.display_name, c.eimmigration_client_id,
               k.phone_e164, k.phone_source, k.first_name, k.language, k.timezone, k.opted_in_at, k.opt_in_source, k.opted_out_at, k.opt_out_source,
               (SELECT COUNT(*)::int FROM billing_client_contacts k2 WHERE k2.phone_e164 = k.phone_e164 AND k2.client_id <> c.id) AS shared_with,
-              EXISTS (SELECT 1 FROM billing_client_links l WHERE l.client_id = c.id) AS linked,
               COALESCE((SELECT SUM(balance_cents) FROM billing_invoices i WHERE i.client_id = c.id AND i.balance_cents > 0 AND i.status IN ('unpaid','partial','overdue')), 0)::bigint AS owed
          FROM billing_clients c LEFT JOIN billing_client_contacts k ON k.client_id = c.id
         ORDER BY c.display_name NULLS LAST, c.id`
@@ -692,15 +456,7 @@ export function createBillingRouter({ db = null, env = process.env, mondayProvid
 
   router.get('/integrations', need('integrations.view'), wrap(async (_req, res) => {
     const db = pool()
-    const check = (await db.query("SELECT * FROM billing_integration_checks WHERE provider = 'monday'")).rows[0]
     const lastImport = (await db.query("SELECT applied_at FROM billing_import_jobs WHERE status = 'applied' ORDER BY applied_at DESC LIMIT 1")).rows[0]
-    const mondayMode = env.MONDAY_PROVIDER === 'api' ? 'api' : 'mock'
-    let mondayState
-    if (mondayMode === 'mock') mondayState = 'mock'
-    else if (!env.MONDAY_API_TOKEN) mondayState = 'configuration_error'
-    else if (!check || check.mode !== 'api') mondayState = 'unverified'
-    else mondayState = check.ok ? 'connected' : 'error'
-
     const ringcentral = await ringCentralCard(db, env, can(_req, 'integrations.manage'))
 
     const waConfigured = Boolean(env.WHATSAPP_VERIFY_TOKEN && env.META_APP_SECRET)
@@ -710,12 +466,6 @@ export function createBillingRouter({ db = null, env = process.env, mondayProvid
       { key: 'eimmigration_import', name: 'eImmigration report importer', state: 'connected',
         detail: lastImport ? `Last import applied ${lastImport.applied_at.toISOString()}` : 'No report imported yet' },
       { key: 'eimmigration_api', name: 'eImmigration API', ...pick(createEImmigrationApiProvider(env).describe()) },
-      { key: 'monday', name: 'monday.com', state: mondayState,
-        detail: mondayState === 'mock' ? 'Simulated board; nothing reaches monday.com'
-          : mondayState === 'configuration_error' ? 'MONDAY_PROVIDER=api but MONDAY_API_TOKEN is missing'
-            : mondayState === 'unverified' ? 'Token set; run a connection check'
-              : check.ok ? `Verified ${check.checked_at.toISOString()}` : `Last check failed (${check.detail?.error || 'error'})`,
-        writesEnabled: writesEnabled(env), lastCheckedAt: check?.checked_at ?? null },
       { key: 'whatsapp', name: 'WhatsApp Cloud API',
         state: waMode === 'mock' ? 'mock' : !waSendConfigured ? 'configuration_error' : whatsappSendingEnabled(env) ? 'unverified' : 'disabled',
         detail: waMode === 'mock'
@@ -726,10 +476,6 @@ export function createBillingRouter({ db = null, env = process.env, mondayProvid
       emailCard(env),
     ])
   }))
-
-  function safeMonday() {
-    try { return getMonday() } catch { return { mode: 'unavailable', listItems: async () => { throw new Error('unavailable') } } }
-  }
 
   return router
 }

@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   deriveStatus, reconcileInvoice, toInvoiceRecord, absentInvoices,
-  paymentDedupeKey, reconcilePayment, summarizeClient,
+  paymentDedupeKey, reconcilePayment,
 } from './reconcile.js'
 
 const AS_OF = '2026-10-15'
@@ -142,34 +142,6 @@ test('a corrected payment amount is an update; an identical one is unchanged', (
   const corrected = reconcilePayment(p, { ...p, amountCents: 5500 })
   assert.equal(corrected.action, 'update')
   assert.deepEqual(corrected.changes, [{ field: 'amountCents', from: 5000, to: 5500 }])
-})
-
-// --- client summary ---------------------------------------------------------------
-
-const rec = (over) => ({ status: 'unpaid', balanceCents: 0, dueDate: null, nextInstallmentDate: null, paymentPlanText: null, lastPaymentDate: null, ...over })
-
-test('client summary across several invoices', () => {
-  const s = summarizeClient([
-    rec({ status: 'paid', balanceCents: 0, lastPaymentDate: '2026-09-01' }),
-    rec({ status: 'partial', balanceCents: 25000, dueDate: '2026-11-01' }),
-    rec({ status: 'unpaid', balanceCents: 10000, dueDate: '2026-10-20' }),
-    rec({ status: 'void', balanceCents: 99999 }),
-  ], [{ paymentType: 'payment', paymentDate: '2026-10-05' }, { paymentType: 'refund', paymentDate: '2026-10-09' }], { today: AS_OF })
-  assert.equal(s.overallStatus, 'partial')
-  assert.equal(s.outstandingCents, 35000, 'void excluded, exact cents')
-  assert.equal(s.lastPaymentDate, '2026-10-05', 'refunds are not payments')
-  assert.equal(s.nextDueDate, '2026-10-20')
-})
-
-test('one invoice needing review makes the whole client needs_review', () => {
-  const s = summarizeClient([rec({ status: 'paid' }), rec({ status: 'needs_review', balanceCents: null })])
-  assert.equal(s.overallStatus, 'needs_review')
-})
-
-test('overdue beats partial; all settled is paid; only void is no_invoices', () => {
-  assert.equal(summarizeClient([rec({ status: 'partial', balanceCents: 5 }), rec({ status: 'overdue', balanceCents: 5 })]).overallStatus, 'overdue')
-  assert.equal(summarizeClient([rec({ status: 'paid' }), rec({ status: 'paid' })]).overallStatus, 'paid')
-  assert.equal(summarizeClient([rec({ status: 'void', balanceCents: 10 })]).overallStatus, 'no_invoices')
 })
 
 // --- partial reports ------------------------------------------------------------
