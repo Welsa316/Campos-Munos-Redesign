@@ -13,7 +13,7 @@
 //   - Claiming uses FOR UPDATE SKIP LOCKED, so two instances never send the
 //     same reminder.
 import {
-  evaluateReminders, renderMessage, cancellationReason, sendingWindow, normalizePhone, relevantDueDate,
+  evaluateReminders, renderMessage, formatDueDate, cancellationReason, sendingWindow, normalizePhone, relevantDueDate,
 } from './reminders.js'
 import { seedReminderDefaults, AUTOPAY_ACTIONS } from './reminderModel.js'
 import { whatsappSendingEnabled } from './providers/whatsapp/index.js'
@@ -46,6 +46,9 @@ export class ReminderError extends Error {
 
 export const DEFAULT_REMINDER_SETTINGS = {
   timeZone: 'America/Chicago', days: [1, 2, 3, 4, 5], startHour: 9, endHour: 18, staleAfterDays: 10,
+  // Every client gets the Spanish message and then the English one,
+  // whatever language is on their contact.
+  bothLanguages: false,
 }
 
 // Only the known settings, each from the given value or its default; any
@@ -60,19 +63,23 @@ export async function getReminderSettings(db) {
 }
 
 export async function saveReminderSettings(db, value, { actorId }) {
+  const before = await getReminderSettings(db)
   const v = knownSettings(value && typeof value === 'object' ? value : {})
   const ok = Number.isInteger(v.startHour) && Number.isInteger(v.endHour) && v.startHour >= 0 && v.endHour <= 24 && v.startHour < v.endHour
     && Array.isArray(v.days) && v.days.every((d) => Number.isInteger(d) && d >= 0 && d <= 6)
     && Number.isInteger(v.staleAfterDays) && v.staleAfterDays >= 1 && v.staleAfterDays <= 60
-    && validTimeZone(v.timeZone)
+    && validTimeZone(v.timeZone) && typeof v.bothLanguages === 'boolean'
   if (!ok) throw new ReminderError('Check the sending hours, days and freshness limit')
   await db.query(
     `INSERT INTO billing_settings (key, value, updated_by) VALUES ('reminders', $1, $2)
      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = NOW()`,
     [JSON.stringify(v), actorId]
   )
-  await audit(db, { actorId, action: 'reminders.settings_saved', entityType: 'settings', entityId: 'reminders' })
-  return v
+  // Drafts nobody has approved yet follow the language choice; an approved
+  // reminder is sent as it was approved.
+  const redrafted = before.bothLanguages !== v.bothLanguages ? await redraft(db) : 0
+  await audit(db, { actorId, action: 'reminders.settings_saved', entityType: 'settings', entityId: 'reminders', details: { bothLanguages: v.bothLanguages, redrafted } })
+  return { ...v, redrafted }
 }
 
 // Where WhatsApp consent comes from. Off: each client's opt-in is recorded
@@ -342,13 +349,11 @@ export async function evaluate(db, { now = new Date(), actorId = null } = {}) {
       if (!t) continue
       let r
       try {
-        r = renderMessage(t, c.language, c.params)
+        r = renderDraft(t, { language: c.language, params: c.params, dueDate: c.dueDate, both: settings.bothLanguages })
       } catch {
         continue // a missing value (e.g. no name at all): no draft rather than a broken message
       }
-      preview = r.preview
-      language = r.fallback ? 'es' : c.language
-      params = { ...c.params, bodyParams: r.bodyParams, metaName: r.metaName, languageCode: r.languageCode }
+      ;({ preview, language, params } = r)
       toPhone = world.contacts.get(c.clientId)?.phone ?? null
     }
     const res = await db.query(
@@ -363,6 +368,64 @@ export async function evaluate(db, { now = new Date(), actorId = null } = {}) {
   }
   await audit(db, { actorId, action: 'reminders.evaluated', entityType: 'reminders', details: { created, suppressed: suppressed.length } })
   return { created, suppressed }
+}
+
+/**
+ * A draft's message, or with both languages on its two messages: Spanish
+ * first, then English, each with the due date written in its own language.
+ * params.messages lists them in sending order; the top-level fields stay the
+ * first message's, as on a one-language draft. If the template has no English
+ * version there is nothing to add, and the draft is the one message.
+ */
+export function renderDraft(template, { language, params, dueDate, both }) {
+  const { bodyParams: _b, metaName: _m, languageCode: _l, messages: _s, ...raw } = params || {}
+  const render = (lang) => renderMessage(template, lang, dueDate ? { ...raw, dueDate: formatDueDate(dueDate, lang) } : raw)
+  if (both) {
+    const parts = ['es', 'en'].map((lang) => ({ lang, r: render(lang) }))
+    if (!parts.some((x) => x.r.fallback)) {
+      const messages = parts.map(({ lang, r }) => ({ language: lang, metaName: r.metaName, languageCode: r.languageCode, bodyParams: r.bodyParams, preview: r.preview }))
+      const [first] = messages
+      return {
+        language: 'es',
+        preview: messages.map((m) => m.preview).join('\n\n'),
+        params: { ...raw, dueDate: dueDate ? formatDueDate(dueDate, 'es') : raw.dueDate, bodyParams: first.bodyParams, metaName: first.metaName, languageCode: first.languageCode, messages },
+      }
+    }
+  }
+  const r = render(language)
+  return {
+    language: r.fallback ? 'es' : language,
+    preview: r.preview,
+    params: { ...raw, dueDate: dueDate ? formatDueDate(dueDate, language) : raw.dueDate, bodyParams: r.bodyParams, metaName: r.metaName, languageCode: r.languageCode },
+  }
+}
+
+/** Re-render every unapproved draft after the language choice changed. */
+async function redraft(db) {
+  const { bothLanguages } = await getReminderSettings(db)
+  const templates = new Map((await loadTemplates(db)).map((t) => [t.key, t]))
+  const drafts = (await db.query(
+    `SELECT r.id, r.template_key, r.params, r.due_date, k.language AS contact_language
+       FROM billing_reminders r LEFT JOIN billing_client_contacts k ON k.client_id = r.client_id
+      WHERE r.state = 'draft' AND r.action = 'whatsapp'`
+  )).rows
+  let n = 0
+  for (const d of drafts) {
+    const t = templates.get(d.template_key)
+    if (!t) continue
+    const language = ['es', 'en'].includes(d.contact_language) ? d.contact_language : 'es'
+    let r
+    try {
+      r = renderDraft(t, { language, params: d.params, dueDate: d.due_date, both: bothLanguages })
+    } catch {
+      continue // left as it was; it can still be cancelled
+    }
+    n += (await db.query(
+      "UPDATE billing_reminders SET language = $2, params = $3, preview = $4, updated_at = NOW() WHERE id = $1 AND state = 'draft'",
+      [d.id, r.language, JSON.stringify(r.params), r.preview]
+    )).rowCount
+  }
+  return n
 }
 
 // --- staff actions ----------------------------------------------------------------
@@ -499,53 +562,91 @@ export async function dispatch(db, provider, { now = new Date(), env = process.e
       continue
     }
 
-    const attempt = r.attempts + 1
-    const idempotencyKey = `reminder-${r.id}-attempt-${attempt}`
+    // One message, or with both languages Spanish then English. Each language
+    // has its own idempotency key; a retry sends only the ones not already
+    // delivered, and a failure stops the rest so English never arrives alone.
     const p = r.params || {}
-    const languageCode = codeOf(r.template_key, r.language) || p.languageCode
-    const msg = (await db.query(
-      `INSERT INTO billing_messages (reminder_id, provider_mode, simulated, to_phone, template_name, language_code, body_params, idempotency_key, status)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending') ON CONFLICT (idempotency_key) DO NOTHING RETURNING id`,
-      [r.id, provider.mode, provider.mode === 'mock', r.to_phone, p.metaName, languageCode, JSON.stringify(p.bodyParams || []), idempotencyKey]
-    )).rows[0]
-    if (!msg) {
-      // This attempt was already started by someone: its outcome is unknown.
-      await guarded("UPDATE billing_reminders SET state = 'unknown', updated_at = NOW() WHERE id = $1 AND state = 'queued'", [r.id])
-      result.unknown++
-      continue
-    }
-    await guarded('UPDATE billing_reminders SET attempts = $2, simulated = $3 WHERE id = $1 AND state = \'queued\'', [r.id, attempt, provider.mode === 'mock'])
+    const parts = (Array.isArray(p.messages) && p.messages.length ? p.messages : [{ language: r.language, metaName: p.metaName, languageCode: p.languageCode, bodyParams: p.bodyParams }])
+      .map((m, i) => ({ ...m, suffix: i === 0 ? '' : `-${m.language}`, languageCode: codeOf(r.template_key, m.language) || m.languageCode }))
+    const done = parts.length > 1
+      ? new Set((await db.query("SELECT idempotency_key FROM billing_messages WHERE reminder_id = $1 AND status IN ('sent', 'delivered', 'read')", [r.id])).rows
+        .map((m) => m.idempotency_key.match(/-[a-z]{2}$/)?.[0] ?? ''))
+      : new Set()
 
-    let res
-    try {
-      res = await provider.sendTemplate({
-        to: r.to_phone, templateName: p.metaName, languageCode, bodyParams: p.bodyParams || [], idempotencyKey,
-      })
-    } catch (err) {
-      res = { ok: false, outcome: 'unknown', error: { code: err.code || 'exception', message: 'Send threw', retryable: false } }
+    const attempt = r.attempts + 1
+    let outcome = 'sent'
+    let error = null
+    let counted = false
+    const receipts = []
+    for (const part of parts) {
+      if (done.has(part.suffix)) continue
+      const idempotencyKey = `reminder-${r.id}-attempt-${attempt}${part.suffix}`
+      const msg = (await db.query(
+        `INSERT INTO billing_messages (reminder_id, provider_mode, simulated, to_phone, template_name, language_code, body_params, idempotency_key, status)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending') ON CONFLICT (idempotency_key) DO NOTHING RETURNING id`,
+        [r.id, provider.mode, provider.mode === 'mock', r.to_phone, part.metaName, part.languageCode, JSON.stringify(part.bodyParams || []), idempotencyKey]
+      )).rows[0]
+      if (!msg) { outcome = 'taken'; break } // this attempt was already started by someone
+      if (!counted) {
+        await guarded('UPDATE billing_reminders SET attempts = $2, simulated = $3 WHERE id = $1 AND state = \'queued\'', [r.id, attempt, provider.mode === 'mock'])
+        counted = true
+      }
+
+      let res
+      try {
+        res = await provider.sendTemplate({
+          to: r.to_phone, templateName: part.metaName, languageCode: part.languageCode, bodyParams: part.bodyParams || [], idempotencyKey,
+        })
+      } catch (err) {
+        res = { ok: false, outcome: 'unknown', error: { code: err.code || 'exception', message: 'Send threw', retryable: false } }
+      }
+      try {
+        if (res.ok) {
+          await db.query("UPDATE billing_messages SET status = 'sent', provider_message_id = $2, updated_at = NOW() WHERE id = $1", [msg.id, res.providerMessageId])
+          receipts.push(res.providerMessageId)
+          continue
+        }
+        if (res.outcome === 'failed') {
+          await db.query("UPDATE billing_messages SET status = 'failed', error_code = $2, error_message = $3, updated_at = NOW() WHERE id = $1", [msg.id, String(res.error?.code ?? ''), String(res.error?.message ?? '').slice(0, 300)])
+          outcome = 'failed'
+          error = res.error
+        } else {
+          await db.query("UPDATE billing_messages SET status = 'unknown', error_code = $2, updated_at = NOW() WHERE id = $1", [msg.id, String(res.error?.code ?? 'unknown')])
+          outcome = 'unknown'
+        }
+      } catch (err) {
+        // Recording failed after the provider answered. The message row stays
+        // 'pending' and is turned into 'unknown' by the next run; the batch goes on.
+        log?.error?.({ err: err.message, reminderId: Number(r.id) }, 'Could not record a send result')
+        outcome = 'unrecorded'
+      }
+      break
     }
 
+    // A delivery receipt can arrive between the two messages and move the
+    // reminder on, so the result is written over any sent state too.
+    const live = "AND state IN ('queued', 'sent', 'delivered', 'read')"
     try {
-      if (res.ok) {
-        await db.query("UPDATE billing_messages SET status = 'sent', provider_message_id = $2, updated_at = NOW() WHERE id = $1", [msg.id, res.providerMessageId])
-        await guarded("UPDATE billing_reminders SET state = 'sent', sent_at = NOW(), last_error = NULL, updated_at = NOW() WHERE id = $1 AND state = 'queued'", [r.id])
+      if (outcome === 'sent') {
+        await db.query(`UPDATE billing_reminders SET state = CASE WHEN state = 'queued' THEN 'sent' ELSE state END, sent_at = COALESCE(sent_at, NOW()), last_error = NULL, updated_at = NOW() WHERE id = $1 ${live}`, [r.id])
         result.sent++
-        await applyEarlyReceipts(db, res.providerMessageId)
-      } else if (res.outcome === 'failed') {
-        await db.query("UPDATE billing_messages SET status = 'failed', error_code = $2, error_message = $3, updated_at = NOW() WHERE id = $1", [msg.id, String(res.error?.code ?? ''), String(res.error?.message ?? '').slice(0, 300)])
-        await guarded(
-          "UPDATE billing_reminders SET state = 'failed', last_error = $2, last_error_retryable = $3, updated_at = NOW() WHERE id = $1 AND state = 'queued'",
-          [r.id, `${res.error?.code ?? 'failed'}: ${String(res.error?.message ?? '').slice(0, 200)}`, Boolean(res.error?.retryable)]
+        for (const id of receipts) await applyEarlyReceipts(db, id)
+      } else if (outcome === 'failed') {
+        await db.query(
+          `UPDATE billing_reminders SET state = 'failed', last_error = $2, last_error_retryable = $3, updated_at = NOW() WHERE id = $1 ${live}`,
+          [r.id, `${error?.code ?? 'failed'}: ${String(error?.message ?? '').slice(0, 200)}`, Boolean(error?.retryable)]
         )
         result.failed++
+      } else if (outcome === 'unknown') {
+        await db.query(`UPDATE billing_reminders SET state = 'unknown', last_error = 'Delivery could not be confirmed. Check WhatsApp before resending.', updated_at = NOW() WHERE id = $1 ${live}`, [r.id])
+        result.unknown++
+      } else if (outcome === 'taken') {
+        await guarded("UPDATE billing_reminders SET state = 'unknown', updated_at = NOW() WHERE id = $1 AND state = 'queued'", [r.id])
+        result.unknown++
       } else {
-        await db.query("UPDATE billing_messages SET status = 'unknown', error_code = $2, updated_at = NOW() WHERE id = $1", [msg.id, String(res.error?.code ?? 'unknown')])
-        await guarded("UPDATE billing_reminders SET state = 'unknown', last_error = 'Delivery could not be confirmed. Check WhatsApp before resending.', updated_at = NOW() WHERE id = $1 AND state = 'queued'", [r.id])
         result.unknown++
       }
     } catch (err) {
-      // Recording failed after the provider answered. The message row stays
-      // 'pending' and is turned into 'unknown' by the next run; the batch goes on.
       log?.error?.({ err: err.message, reminderId: Number(r.id) }, 'Could not record a send result')
       result.unknown++
     }

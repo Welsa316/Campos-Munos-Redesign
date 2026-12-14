@@ -279,6 +279,8 @@ export function createBillingRouter({ db = null, env = process.env, whatsappProv
       `SELECT r.id, r.rule_key, r.action, r.state, r.language, r.to_phone, r.preview, r.due_date, r.balance_cents, r.attempts,
               r.last_error, r.last_error_retryable, r.simulated, r.cancel_reason, r.created_at, r.approved_at, r.sent_at,
               r.delivered_at, r.read_at, r.cancelled_at, i.external_invoice_id, i.status AS invoice_status, i.autopay, r.template_key, c.display_name AS client_name,
+              (SELECT jsonb_agg(jsonb_build_object('language', m->>'language', 'preview', m->>'preview'))
+                 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(r.params->'messages') = 'array' THEN r.params->'messages' ELSE '[]'::jsonb END) m) AS messages,
               u.email AS approved_by
          FROM billing_reminders r
          LEFT JOIN billing_invoices i ON i.id = r.invoice_id
