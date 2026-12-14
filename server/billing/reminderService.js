@@ -86,7 +86,7 @@ export async function getConsentPolicy(db) {
   return { ...DEFAULT_CONSENT_POLICY, ...(row?.value || {}), updatedAt: row?.updated_at ?? null }
 }
 
-export async function saveConsentPolicy(db, { firmPolicy, basis } = {}, { actorId }) {
+export async function saveConsentPolicy(db, { firmPolicy, basis } = {}, { actorId, now = new Date() }) {
   if (typeof firmPolicy !== 'boolean') throw new ReminderError('Choose whether the firm policy applies')
   const text = String(basis ?? '').trim()
   if (text.length < 3 || text.length > 200 || /[\r\n\t]/.test(text)) throw new ReminderError('Say where consent is taken, in one line (for example: signed intake form or payment plan agreement)')
@@ -99,7 +99,7 @@ export async function saveConsentPolicy(db, { firmPolicy, basis } = {}, { actorI
   await audit(db, { actorId, action: 'reminders.consent_policy_saved', entityType: 'settings', entityId: 'consent', details: v })
   // Switching the policy off withdraws the consent it gave: pending reminders
   // resting on it are cancelled now rather than at send time.
-  if (!firmPolicy) await cancelIneligible(db, { actorId })
+  if (!firmPolicy) await cancelIneligible(db, { now, actorId })
   return getConsentPolicy(db)
 }
 

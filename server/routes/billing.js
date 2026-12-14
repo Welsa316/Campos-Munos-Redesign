@@ -595,7 +595,7 @@ export function createBillingRouter({ db = null, env = process.env, mondayProvid
   }))
 
   router.put('/consent', need('billing.configure'), wrap(async (req, res) => {
-    res.json(await saveConsentPolicy(pool(), req.body || {}, { actorId: actor(req) }))
+    res.json(await saveConsentPolicy(pool(), req.body || {}, { actorId: actor(req), now: now() }))
   }))
 
   router.get('/contacts', need('whatsapp.contacts'), wrap(async (req, res) => {

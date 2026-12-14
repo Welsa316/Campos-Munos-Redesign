@@ -399,9 +399,11 @@ test('the full simulated flow', { skip: SKIP }, async (t) => {
     const { applySync } = await import('./syncService.js')
     const pv = await call('POST', '/api/billing/monday/sync/preview')
     assert.equal(pv.status, 200, pv.text)
-    // The database fails after the job was claimed.
+    // The database fails after the job was claimed. Applied on the scenario's
+    // clock, like the preview: on the real one an invoice that has since come
+    // due reads as changed billing data, and the apply is refused before this.
     const broken = { query: (sql, args) => (/FROM billing_sync_items/.test(sql) ? Promise.reject(Object.assign(new Error('connection lost'), { code: '57P01' })) : db.query(sql, args)) }
-    await assert.rejects(applySync(broken, mock, pv.json.jobId, { actorId: null }), /connection lost/)
+    await assert.rejects(applySync(broken, mock, pv.json.jobId, { actorId: null, now: CLOCK() }), /connection lost/)
     const job = (await db.query('SELECT status, error FROM billing_sync_jobs WHERE id = $1', [pv.json.jobId])).rows[0]
     assert.equal(job.status, 'failed')
     assert.match(job.error, /57P01/)
