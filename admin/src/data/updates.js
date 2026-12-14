@@ -24,7 +24,7 @@ export const SECTIONS = {
 export const UPDATES = [
   {
     id: 'whatsapp-english-reminders-send',
-    at: '2026-12-14T18:00:00Z',
+    at: '2026-12-14T17:17:00Z',
     section: 'billing',
     any: ['billing.reminders', 'billing.configure'],
     title: 'English WhatsApp reminders now send',
