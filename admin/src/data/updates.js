@@ -24,7 +24,7 @@ export const SECTIONS = {
 export const UPDATES = [
   {
     id: 'autopay-reminders',
-    at: '2026-12-14T20:00:00Z',
+    at: '2026-12-14T18:41:00Z',
     section: 'billing',
     any: ['billing.import', 'billing.reminders', 'billing.configure'],
     title: 'Clients on autopay get the autopay reminder',
