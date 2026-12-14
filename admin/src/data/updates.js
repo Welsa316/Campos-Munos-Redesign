@@ -23,6 +23,19 @@ export const SECTIONS = {
 
 export const UPDATES = [
   {
+    id: 'reminders-both-languages',
+    at: '2026-12-14T18:59:00Z',
+    section: 'billing',
+    any: ['billing.view', 'billing.reminders', 'billing.configure'],
+    title: 'Payment reminders can go out in Spanish and English',
+    summary: 'A new setting sends every client two WhatsApp messages per reminder: Spanish first, then English.',
+    points: [
+      'Find it under Billing → Reminders → Rules & templates → Message language. It is off until it is switched on.',
+      'Drafts show both messages, each with the due date in its own language. Changing the setting rewrites the drafts still waiting for approval.',
+      'If the Spanish message fails, the English one is not sent. If only the English one fails, retrying sends only the English one.',
+    ],
+  },
+  {
     id: 'monday-removed',
     at: '2026-12-14T18:59:00Z',
     section: 'billing',

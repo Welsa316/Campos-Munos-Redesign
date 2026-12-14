@@ -26,7 +26,7 @@ const PORTAL = 'http://portal.test'
 let nowIso = '2026-11-27T16:00:00Z' // Friday 10:00 Central
 const CLOCK = () => new Date(nowIso)
 
-let server, base, adminCookie, staffCookie, db, wa, inbound, midBatchProvider
+let server, base, adminCookie, staffCookie, db, wa, inbound, midBatchProvider, scriptedProvider
 
 before(async () => {
   if (SKIP) return
@@ -100,6 +100,27 @@ before(async () => {
     },
   }
   midBatchProvider = midBatch
+  // A sender run from a script, one step per message: 'ok', 'fail' (a
+  // retryable failure), or 'deliver-previous-then-fail' (the receipt for the
+  // message sent just before arrives, then this one fails).
+  const scripted = {
+    mode: 'mock',
+    describe: () => ({ mode: 'mock' }),
+    sent: [],
+    plan: [],
+    async sendTemplate(req) {
+      scripted.sent.push({ key: req.idempotencyKey, languageCode: req.languageCode, bodyParams: req.bodyParams })
+      const step = scripted.plan.shift() || 'ok'
+      if (step === 'deliver-previous-then-fail') {
+        const prev = `wamid.SCRIPT.${scripted.sent.length - 1}`
+        await inbound.handleWhatsAppEvent(db, { kind: 'status', key: `status:${prev}:delivered`, messageId: prev, status: 'delivered', raw: {} })
+      }
+      if (step !== 'ok') return { ok: false, outcome: 'failed', error: { code: 130429, message: 'Simulated: rate limit hit', retryable: true } }
+      return { ok: true, providerMessageId: `wamid.SCRIPT.${scripted.sent.length}`, simulated: true }
+    },
+  }
+  scriptedProvider = scripted
+  app.use('/api/billing-script', createBillingRouter({ env: { WHATSAPP_PROVIDER: 'mock', WHATSAPP_SENDING_ENABLED: 'true' }, whatsappProvider: scripted, now: CLOCK }))
   app.use('/api/billing-mid', createBillingRouter({ env: { WHATSAPP_PROVIDER: 'mock', WHATSAPP_SENDING_ENABLED: 'true' }, whatsappProvider: midBatch, now: CLOCK }))
   addFallbackHandlers(app)
   server = app.listen(0)
@@ -459,7 +480,7 @@ test('reminder settings, rules and templates keep only known, typed values', { s
     assert.equal(saved.json.startHour, 8)
     assert.equal('injected' in saved.json, false)
     const stored = (await db.query("SELECT value FROM billing_settings WHERE key = 'reminders'")).rows[0].value
-    assert.deepEqual(Object.keys(stored).sort(), ['days', 'endHour', 'staleAfterDays', 'startHour', 'timeZone'])
+    assert.deepEqual(Object.keys(stored).sort(), ['bothLanguages', 'days', 'endHour', 'staleAfterDays', 'startHour', 'timeZone'])
   })
 
   await t.test('rules: enabled is a boolean and the name is one short line', async () => {
@@ -602,5 +623,137 @@ test('autopay: the report decides which reminder each client gets', { skip: SKIP
     await db.query("UPDATE billing_reminder_rules SET autopay_action = 'skip', autopay_template_key = NULL WHERE key = 'due_tomorrow'")
     await applyBillingSchema(db)
     assert.equal((await db.query("SELECT autopay_action FROM billing_reminder_rules WHERE key = 'due_tomorrow'")).rows[0].autopay_action, 'skip')
+  })
+})
+
+test('both languages: every client gets the Spanish message, then the English one', { skip: SKIP }, async (t) => {
+  const HEAD = 'Client Name,Client ID,Phone,Attorney,Case Name,Case #,Invoice #,Balance Remaining,Monthly Payment,Paid This Month,Payment Due Date,Autopay,Status'
+  const report = [HEAD,
+    'Ena English,BL-1,,Juan,Prueba,2026-3,BL-INV-1,1500,500,0,17th,No,Pending',
+    'Esa Spanish,BL-2,,Juan,Prueba,2026-4,BL-INV-2,1500,500,0,17th,No,Pending'].join('\n') + '\n'
+  const draftOf = async (inv) => (await db.query(
+    `SELECT r.id, r.state, r.language, r.preview, r.params FROM billing_reminders r JOIN billing_invoices i ON i.id = r.invoice_id
+      WHERE i.external_invoice_id = $1 AND r.rule_key = 'due_in_3' ORDER BY r.id DESC LIMIT 1`, [inv])).rows[0]
+  const setBoth = async (on) => {
+    const cur = (await call('GET', '/api/billing/reminders/config')).json.settings
+    const r = await call('PUT', '/api/billing/reminders/settings', { body: { ...cur, bothLanguages: on } })
+    assert.equal(r.status, 200, r.text)
+    return r.json
+  }
+  const ES = '17 de diciembre de 2026'
+  const EN = 'December 17, 2026'
+  nowIso = '2026-12-14T16:00:00Z' // Monday 10:00 Central, three days before the 17th
+
+  await t.test('setup: one English-speaking client, one Spanish-speaking; off by default', async () => {
+    await db.query("UPDATE billing_reminders SET state = 'cancelled' WHERE state IN ('draft', 'approved', 'queued', 'failed', 'unknown')")
+    await importCsv(report, '2026-12-14')
+    for (const [eim, phone, language] of [['BL-1', '+1 504 555 0301', 'en'], ['BL-2', '+1 504 555 0302', 'es']]) {
+      const id = await clientId(eim)
+      assert.equal((await call('PUT', `/api/billing/contacts/${id}`, { body: { phone, language } })).status, 200)
+      assert.equal((await call('POST', `/api/billing/contacts/${id}/opt-in`, { body: { source: 'intake form' } })).status, 200)
+    }
+    assert.equal((await enable('due_in_3', 3)).status, 200)
+    assert.equal((await call('GET', '/api/billing/reminders/config')).json.settings.bothLanguages, false)
+    const r = await call('POST', '/api/billing/reminders/evaluate')
+    assert.ok(r.json.created >= 2, r.text)
+    const d = await draftOf('BL-INV-1')
+    assert.equal(d.language, 'en')
+    assert.equal(d.params.messages, undefined)
+    assert.match(d.preview, new RegExp(EN))
+    assert.doesNotMatch(d.preview, new RegExp(ES))
+  })
+
+  await t.test('only true or false is accepted', async () => {
+    const cur = (await call('GET', '/api/billing/reminders/config')).json.settings
+    assert.equal((await call('PUT', '/api/billing/reminders/settings', { body: { ...cur, bothLanguages: 'yes' } })).status, 400)
+  })
+
+  await t.test('switching it on rewrites the waiting drafts: Spanish first, then English', async () => {
+    const res = await setBoth(true)
+    assert.ok(res.redrafted >= 2, JSON.stringify(res))
+    for (const inv of ['BL-INV-1', 'BL-INV-2']) {
+      const d = await draftOf(inv)
+      assert.equal(d.language, 'es')
+      assert.deepEqual(d.params.messages.map((m) => [m.language, m.bodyParams]), [['es', [ES]], ['en', [EN]]])
+      assert.ok(d.preview.indexOf(ES) >= 0 && d.preview.indexOf(ES) < d.preview.indexOf(EN), d.preview)
+    }
+    const listed = (await call('GET', '/api/billing/reminders?state=drafts')).json.reminders.find((x) => x.external_invoice_id === 'BL-INV-1')
+    assert.deepEqual(listed.messages.map((m) => m.language), ['es', 'en'], 'the queue shows both messages')
+    assert.match(listed.messages[1].preview, new RegExp(EN))
+  })
+
+  await t.test('switching it off puts each draft back in the client\'s own language', async () => {
+    await setBoth(false)
+    const d = await draftOf('BL-INV-1')
+    assert.equal(d.language, 'en')
+    assert.equal(d.params.messages, undefined)
+    assert.deepEqual(d.params.bodyParams, [EN])
+    assert.doesNotMatch(d.preview, new RegExp(ES))
+    await setBoth(true)
+  })
+
+  await t.test('new drafts come in both languages too', async () => {
+    const old = await draftOf('BL-INV-2')
+    await db.query('DELETE FROM billing_reminders WHERE id = $1', [old.id])
+    await call('POST', '/api/billing/reminders/evaluate')
+    const d = await draftOf('BL-INV-2')
+    assert.notEqual(d.id, old.id)
+    assert.deepEqual(d.params.messages.map((m) => m.language), ['es', 'en'])
+  })
+
+  await t.test('approved: one reminder, two WhatsApp messages, Spanish first', async () => {
+    const ids = [(await draftOf('BL-INV-1')).id, (await draftOf('BL-INV-2')).id].map(Number)
+    assert.deepEqual((await call('POST', '/api/billing/reminders/approve', { body: { ids } })).json.approved.sort(), [...ids].sort())
+    const before = wa.getSentLog().length
+    const d = await call('POST', '/api/billing/reminders/dispatch')
+    assert.equal(d.json.sent, 2, d.text)
+    const log = wa.getSentLog().slice(before)
+    assert.deepEqual(log.map((m) => [m.to, m.languageCode, m.bodyParams[0]]), [
+      ['15045550301', 'es', ES], ['15045550301', 'en', EN],
+      ['15045550302', 'es', ES], ['15045550302', 'en', EN],
+    ])
+    const keys = (await db.query('SELECT idempotency_key FROM billing_messages WHERE reminder_id = $1 ORDER BY id', [ids[0]])).rows.map((m) => m.idempotency_key)
+    assert.deepEqual(keys, [`reminder-${ids[0]}-attempt-1`, `reminder-${ids[0]}-attempt-1-en`])
+    await wa.flushReceipts()
+    assert.equal((await draftOf('BL-INV-1')).state, 'read')
+  })
+
+  const seed = async (rule) => {
+    const c = await clientId('BL-1')
+    const inv = (await db.query("SELECT id FROM billing_invoices WHERE external_invoice_id = 'BL-INV-1'")).rows[0].id
+    const msg = (language, code, p) => ({ language, metaName: 'payment_due_soon', languageCode: code, bodyParams: [p], preview: p })
+    return Number((await db.query(`INSERT INTO billing_reminders (obligation_key, rule_key, invoice_id, client_id, action, state, to_phone, due_date, template_key, language, params, approved_at)
+      VALUES ('BL-INV-1@2026-12-17', $3, $1, $2, 'whatsapp', 'approved', '15045550301', '2026-12-17', 'payment_due_soon', 'es', $4, NOW()) RETURNING id`,
+    [inv, c, rule, JSON.stringify({ metaName: 'payment_due_soon', languageCode: 'es', bodyParams: [ES], messages: [msg('es', 'es', ES), msg('en', 'en', EN)] })])).rows[0].id)
+  }
+  const stateOf = async (id) => (await db.query('SELECT state, last_error_retryable FROM billing_reminders WHERE id = $1', [id])).rows[0]
+
+  await t.test('English fails after Spanish went out: the reminder shows the failure, and a retry sends only English', async () => {
+    const id = await seed('bl_retry')
+    scriptedProvider.sent.length = 0
+    // Spanish goes out; its delivery receipt lands while English is being sent, and English fails.
+    scriptedProvider.plan = ['ok', 'deliver-previous-then-fail']
+    const d = await call('POST', '/api/billing-script/reminders/dispatch')
+    assert.equal(d.json.failed, 1, d.text)
+    assert.deepEqual(await stateOf(id), { state: 'failed', last_error_retryable: true })
+    assert.equal((await call('POST', `/api/billing/reminders/${id}/retry`)).status, 200)
+    const again = await call('POST', '/api/billing-script/reminders/dispatch')
+    assert.equal(again.json.sent, 1, again.text)
+    assert.deepEqual(scriptedProvider.sent.map((m) => [m.key, m.languageCode]), [
+      [`reminder-${id}-attempt-1`, 'es'], [`reminder-${id}-attempt-1-en`, 'en'], [`reminder-${id}-attempt-2-en`, 'en'],
+    ], 'Spanish is never sent twice')
+    const r = (await db.query('SELECT state, sent_at IS NOT NULL AS s, delivered_at IS NOT NULL AS d FROM billing_reminders WHERE id = $1', [id])).rows[0]
+    assert.deepEqual(r, { state: 'sent', s: true, d: true }, 'English is on its way; the Spanish delivery is kept')
+  })
+
+  await t.test('Spanish fails: English is not sent on its own', async () => {
+    const id = await seed('bl_es_fails')
+    scriptedProvider.sent.length = 0
+    scriptedProvider.plan = ['fail']
+    const d = await call('POST', '/api/billing-script/reminders/dispatch')
+    assert.equal(d.json.failed, 1, d.text)
+    assert.deepEqual(scriptedProvider.sent.map((m) => m.languageCode), ['es'])
+    assert.equal((await stateOf(id)).state, 'failed')
+    await setBoth(false)
   })
 })
