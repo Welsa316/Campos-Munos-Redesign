@@ -541,3 +541,74 @@ test('reminder settings, rules and templates keep only known, typed values', { s
     }
   })
 })
+
+test('autopay: the report decides which reminder each client gets', { skip: SKIP }, async (t) => {
+  const HEAD = 'Client Name,Client ID,Phone,Attorney,Case Name,Case #,Invoice #,Balance Remaining,Monthly Payment,Paid This Month,Payment Due Date,Autopay,Status'
+  const report = (ap1, ap2) => [HEAD,
+    `Ana Auto,AUTO-1,,Juan,Prueba,2026-1,AP-1,1500,500,0,15th,${ap1},Pending`,
+    `Beto Manual,AUTO-2,,Juan,Prueba,2026-2,AP-2,1500,500,0,15th,${ap2},Pending`].join('\n') + '\n'
+  const draftOf = async (inv) => (await db.query(
+    `SELECT r.state, r.template_key, r.preview, r.cancel_reason FROM billing_reminders r JOIN billing_invoices i ON i.id = r.invoice_id
+      WHERE i.external_invoice_id = $1 AND r.rule_key = 'due_in_3' ORDER BY r.id DESC LIMIT 1`, [inv])).rows[0]
+  nowIso = '2026-12-12T16:00:00Z' // three days before the 15th
+
+  await t.test('setup: import, link, consent', async () => {
+    await importCsv(report('Yes', 'No'), '2026-12-10')
+    const stored = (await db.query("SELECT external_invoice_id, autopay FROM billing_invoices WHERE external_invoice_id LIKE 'AP-%' ORDER BY 1")).rows
+    assert.deepEqual(stored, [{ external_invoice_id: 'AP-1', autopay: true }, { external_invoice_id: 'AP-2', autopay: false }])
+    for (const [eim, phone] of [['AUTO-1', '+1 504 555 0201'], ['AUTO-2', '+1 504 555 0202']]) {
+      const id = await clientId(eim)
+      await db.query("INSERT INTO billing_client_links (client_id, system, external_id, method) VALUES ($1, 'monday', $2, 'manual')", [id, `board-${eim}`])
+      assert.equal((await call('PUT', `/api/billing/contacts/${id}`, { body: { phone, language: 'es' } })).status, 200)
+      assert.equal((await call('POST', `/api/billing/contacts/${id}/opt-in`, { body: { source: 'intake form' } })).status, 200)
+    }
+    assert.equal((await enable('due_in_3', 3)).status, 200)
+  })
+
+  await t.test('the client on autopay is drafted the autopay reminder; the other, the payment-link one', async () => {
+    const r = await call('POST', '/api/billing/reminders/evaluate')
+    assert.ok(r.json.created >= 2, r.text)
+    const ap1 = await draftOf('AP-1')
+    const ap2 = await draftOf('AP-2')
+    assert.equal(ap1.template_key, 'payment_autopay_reminder')
+    assert.match(ap1.preview, /se procesará automáticamente el 15 de diciembre de 2026\./)
+    assert.equal(ap2.template_key, 'payment_due_soon')
+    assert.match(ap2.preview, /Le enviamos un enlace de pago/)
+    const listed = (await call('GET', '/api/billing/reminders?state=drafts')).json.reminders
+    assert.deepEqual(listed.filter((x) => x.external_invoice_id?.startsWith('AP-')).map((x) => [x.external_invoice_id, x.autopay]).sort(),
+      [['AP-1', true], ['AP-2', false]], 'the queue says who is on autopay')
+  })
+
+  await t.test('a newer report that enrols the other client cancels their payment-link draft', async () => {
+    await importCsv(report('Yes', 'Yes'), '2026-12-11')
+    assert.deepEqual({ ...(await draftOf('AP-2')), preview: undefined }, { state: 'cancelled', template_key: 'payment_due_soon', preview: undefined, cancel_reason: 'autopay_changed' })
+    assert.equal((await draftOf('AP-1')).state, 'draft', 'the autopay draft still fits')
+  })
+
+  await t.test('a rule set to send clients on autopay nothing cancels their drafts and drafts no more', async () => {
+    const bad = await call('PUT', '/api/billing/reminders/rules/due_in_3', { body: { autopayAction: 'template', autopayTemplateKey: 'no_such_template' } })
+    assert.equal(bad.status, 400, bad.text)
+    const ok = await call('PUT', '/api/billing/reminders/rules/due_in_3', { body: { autopayAction: 'skip' } })
+    assert.equal(ok.status, 200, ok.text)
+    assert.equal((await draftOf('AP-1')).cancel_reason, 'autopay_changed')
+    const r = await call('POST', '/api/billing/reminders/evaluate')
+    assert.ok(r.json.suppressed.some((s) => s.reason === 'autopay'), r.text)
+    const rule = (await call('GET', '/api/billing/reminders/config')).json.rules.find((x) => x.key === 'due_in_3')
+    assert.deepEqual([rule.autopayAction, rule.autopayTemplateKey], ['skip', null])
+  })
+
+  await t.test('on the first deploy, existing "due soon" rules switch to the autopay reminder; overdue ones keep theirs', async () => {
+    await db.query('ALTER TABLE billing_reminder_rules DROP COLUMN autopay_action, DROP COLUMN autopay_template_key')
+    const { applyBillingSchema } = await import('../db/billingSchema.js')
+    await applyBillingSchema(db)
+    const rows = (await db.query('SELECT key, autopay_action, autopay_template_key FROM billing_reminder_rules ORDER BY key')).rows
+    assert.deepEqual(Object.fromEntries(rows.map((r) => [r.key, [r.autopay_action, r.autopay_template_key]])), {
+      due_in_3: ['template', 'payment_autopay_reminder'], due_tomorrow: ['template', 'payment_autopay_reminder'],
+      followup_14: ['same', null], overdue_3: ['same', null], overdue_7: ['same', null],
+    })
+    // Deploying again changes nothing a staff member set since.
+    await db.query("UPDATE billing_reminder_rules SET autopay_action = 'skip', autopay_template_key = NULL WHERE key = 'due_tomorrow'")
+    await applyBillingSchema(db)
+    assert.equal((await db.query("SELECT autopay_action FROM billing_reminder_rules WHERE key = 'due_tomorrow'")).rows[0].autopay_action, 'skip')
+  })
+})

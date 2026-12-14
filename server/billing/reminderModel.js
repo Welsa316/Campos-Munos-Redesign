@@ -43,13 +43,22 @@ export const TRANSITIONS = {
  * @property {'whatsapp'|'staff_followup'} action  staff_followup creates no message, only a task
  * @property {string|null} templateKey
  * @property {boolean} enabled
+ * @property {'same'|'template'|'skip'} autopayAction  what a client on autopay gets:
+ *           the same message, autopayTemplateKey instead, or no message
+ * @property {string|null} autopayTemplateKey
  */
+// Before the due date, a client on autopay gets the firm's autopay reminder
+// (no payment link: the charge is automatic). After it, everyone outstanding
+// gets "payment not received", as in the firm's own instructions.
+const AUTOPAY_REMINDER = { autopayAction: 'template', autopayTemplateKey: 'payment_autopay_reminder' }
+const AUTOPAY_SAME = { autopayAction: 'same', autopayTemplateKey: null }
+export const AUTOPAY_ACTIONS = ['same', 'template', 'skip']
 export const DEFAULT_RULES = [
-  { key: 'due_in_3', label: 'Payment due in 3 days', trigger: 'before_due', days: 3, action: 'whatsapp', templateKey: 'payment_due_soon', enabled: false },
-  { key: 'due_tomorrow', label: 'Payment due tomorrow', trigger: 'before_due', days: 1, action: 'whatsapp', templateKey: 'payment_due_soon', enabled: false },
-  { key: 'overdue_3', label: 'Overdue by 3 days', trigger: 'after_due', days: 3, action: 'whatsapp', templateKey: 'payment_overdue', enabled: false },
-  { key: 'overdue_7', label: 'Overdue by 7 days', trigger: 'after_due', days: 7, action: 'whatsapp', templateKey: 'payment_overdue', enabled: false },
-  { key: 'followup_14', label: 'Staff follow-up: overdue 14 days', trigger: 'after_due', days: 14, action: 'staff_followup', templateKey: null, enabled: false },
+  { key: 'due_in_3', label: 'Payment due in 3 days', trigger: 'before_due', days: 3, action: 'whatsapp', templateKey: 'payment_due_soon', enabled: false, ...AUTOPAY_REMINDER },
+  { key: 'due_tomorrow', label: 'Payment due tomorrow', trigger: 'before_due', days: 1, action: 'whatsapp', templateKey: 'payment_due_soon', enabled: false, ...AUTOPAY_REMINDER },
+  { key: 'overdue_3', label: 'Overdue by 3 days', trigger: 'after_due', days: 3, action: 'whatsapp', templateKey: 'payment_overdue', enabled: false, ...AUTOPAY_SAME },
+  { key: 'overdue_7', label: 'Overdue by 7 days', trigger: 'after_due', days: 7, action: 'whatsapp', templateKey: 'payment_overdue', enabled: false, ...AUTOPAY_SAME },
+  { key: 'followup_14', label: 'Staff follow-up: overdue 14 days', trigger: 'after_due', days: 14, action: 'staff_followup', templateKey: null, enabled: false, ...AUTOPAY_SAME },
 ]
 
 /**
@@ -64,8 +73,8 @@ export const DEFAULT_RULES = [
  * @property {string[]} params         ordered: values for {{1}}, {{2}}, …
  * @property {Object<string, {code: string, body: string}>} languages  'es' | 'en'
  */
-// The firm's own wording (its "Payment Plan WhatsApp Messages", messages 1
-// and 5), one language per message. The fixed "15" became {{1}}, the real
+// The firm's own wording (its "Payment Plan WhatsApp Messages", messages 1,
+// 2 and 5), one language per message. The fixed "15" became {{1}}, the real
 // due date, so one template serves every due day.
 const paragraphs = (...p) => p.join('\n\n')
 const CONTACT_ES = 'Si tiene alguna pregunta sobre su balance o plan de pago, por favor contacte a nuestra oficina al 504-910-6508 durante horario laboral, de lunes a viernes, de 9:30 a.m. a 4:30 p.m.'
@@ -130,6 +139,36 @@ export const DEFAULT_TEMPLATES = [
       },
     },
   },
+  {
+    key: 'payment_autopay_reminder',
+    metaName: 'payment_autopay_reminder',
+    category: 'utility',
+    params: ['dueDate'],
+    languages: {
+      es: {
+        code: 'es',
+        body: paragraphs(
+          'Este es un mensaje automático de Campos Munos Law, LLC.',
+          'Buenos días,',
+          '¡Esperamos que se encuentre bien! Queremos recordarle que usted está inscrito en nuestro sistema de pagos automáticos (autopay) y su pago mensual se procesará automáticamente el {{1}}. No se requiere ninguna acción de su parte — este es únicamente un recordatorio de cortesía.',
+          'Valoramos sinceramente la oportunidad de apoyarle con su caso de inmigración.',
+          CONTACT_ES,
+          'Gracias por su confianza,\nEquipo CML',
+        ),
+      },
+      en: {
+        code: 'en',
+        body: paragraphs(
+          'This is an automated message from Campos Munos Law, LLC.',
+          'Good day,',
+          'We hope you are doing well! We would like to remind you that you are enrolled in our automatic payment system (autopay), and your monthly payment will be processed automatically on {{1}}. No action is required from you — this is simply a courtesy reminder.',
+          'We truly value the opportunity to support you with your immigration case.',
+          CONTACT_EN,
+          'Thank you for your trust,\nCML Team',
+        ),
+      },
+    },
+  },
 ]
 
 /** Why an obligation does not get a reminder (shown to staff). */
@@ -148,6 +187,7 @@ export const SUPPRESSION_REASONS = {
   not_in_latest_report: 'Invoice missing from the latest full report',
   already_handled: 'A reminder for this payment and stage already exists',
   rule_disabled: 'Rule is switched off',
+  autopay: 'Client is on autopay, and this rule sends them nothing',
 }
 
 /** Why a pending reminder was cancelled automatically. */
@@ -163,6 +203,7 @@ export const CANCEL_REASONS = {
   staff: 'Cancelled by staff',
   expired: 'Not approved before the due date it was about',
   number_changed: 'The client\u2019s WhatsApp number changed',
+  autopay_changed: 'The client\u2019s autopay changed, so this is no longer the right message',
 }
 
 /**
@@ -191,7 +232,7 @@ export const obligationKey = (externalInvoiceId, dueDate) => `${externalInvoiceI
  */
 
 export default {
-  REMINDER_STATES, PENDING_STATES, TRANSITIONS, DEFAULT_RULES, DEFAULT_TEMPLATES,
+  REMINDER_STATES, PENDING_STATES, TRANSITIONS, DEFAULT_RULES, DEFAULT_TEMPLATES, AUTOPAY_ACTIONS,
   SUPPRESSION_REASONS, CANCEL_REASONS, obligationKey,
 }
 
@@ -202,9 +243,9 @@ export default {
 export async function seedReminderDefaults(db) {
   for (const r of DEFAULT_RULES) {
     await db.query(
-      `INSERT INTO billing_reminder_rules (key, label, trigger, days, action, template_key, enabled)
-       VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (key) DO NOTHING`,
-      [r.key, r.label, r.trigger, r.days, r.action, r.templateKey, r.enabled]
+      `INSERT INTO billing_reminder_rules (key, label, trigger, days, action, template_key, enabled, autopay_action, autopay_template_key)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (key) DO NOTHING`,
+      [r.key, r.label, r.trigger, r.days, r.action, r.templateKey, r.enabled, r.autopayAction, r.autopayTemplateKey]
     )
   }
   // A template nobody has touched follows the wording here. Once staff save

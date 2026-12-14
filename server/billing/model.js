@@ -25,6 +25,9 @@ export const CANONICAL_FIELDS = [
   // A monthly payment-plan report: what the client has paid towards this
   // month's installment. Used only to tell whether this month is covered.
   { key: 'paidThisMonth', label: 'Paid this month (payment plan)', kind: 'money' },
+  // Whether the client pays by automatic charge (Yes / No). Decides which
+  // reminder they get: a payment link makes no sense to someone on autopay.
+  { key: 'autopay', label: 'Autopay', kind: 'text' },
   { key: 'lastPaymentDate', label: 'Last payment date', kind: 'date' },
   { key: 'currency', label: 'Currency', kind: 'text' },
   { key: 'reportDate', label: 'Report generated', kind: 'date' },
@@ -88,6 +91,7 @@ export const PAYMENT_TYPES = ['payment', 'credit', 'adjustment', 'refund']
  * @property {string|null} sourceStatus  raw status text from the report
  * @property {'void'|'paid'|'open'|null} statusHint  our reading of sourceStatus
  * @property {string|null} paymentPlanText raw plan description, if any
+ * @property {boolean|null} autopay      enrolled in automatic payments; null = the report does not say
  * @property {string|null} nextInstallmentDate
  * @property {number|null} nextInstallmentCents
  * @property {string|null} lastPaymentDate

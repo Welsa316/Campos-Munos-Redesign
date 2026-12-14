@@ -15,7 +15,7 @@
 import {
   evaluateReminders, renderMessage, cancellationReason, sendingWindow, normalizePhone, relevantDueDate,
 } from './reminders.js'
-import { seedReminderDefaults } from './reminderModel.js'
+import { seedReminderDefaults, AUTOPAY_ACTIONS } from './reminderModel.js'
 import { whatsappSendingEnabled } from './providers/whatsapp/index.js'
 import { fromInvoiceRow, todayInFirmTz } from './importService.js'
 import { audit } from './audit.js'
@@ -111,6 +111,7 @@ export const ensureDefaults = seedReminderDefaults
 export async function loadRules(db) {
   return (await db.query('SELECT * FROM billing_reminder_rules ORDER BY trigger DESC, days DESC')).rows.map((r) => ({
     key: r.key, label: r.label, trigger: r.trigger, days: r.days, action: r.action, templateKey: r.template_key, enabled: r.enabled,
+    autopayAction: r.autopay_action || 'same', autopayTemplateKey: r.autopay_template_key ?? null,
   }))
 }
 
@@ -120,24 +121,38 @@ export async function loadTemplates(db) {
   }))
 }
 
-export async function saveRule(db, key, patch, { actorId }) {
+export async function saveRule(db, key, patch, { actorId, now = new Date() }) {
   const cur = (await db.query('SELECT * FROM billing_reminder_rules WHERE key = $1', [key])).rows[0]
   if (!cur) throw new ReminderError('Rule not found', 404, 'not_found')
   const days = patch.days ?? cur.days
   const enabled = patch.enabled ?? cur.enabled
   const label = patch.label ?? cur.label
+  const autopayAction = patch.autopayAction ?? cur.autopay_action ?? 'same'
+  const autopayTemplateKey = autopayAction === 'template' ? (patch.autopayTemplateKey ?? cur.autopay_template_key) : null
   if (!Number.isInteger(days) || days < 0 || days > 60) throw new ReminderError('Days must be between 0 and 60')
   if (typeof enabled !== 'boolean') throw new ReminderError('Enabled must be true or false')
   if (typeof label !== 'string' || !label.trim() || label.length > 80 || /[\r\n\t]/.test(label)) throw new ReminderError('Name: one line, up to 80 characters')
+  if (!AUTOPAY_ACTIONS.includes(autopayAction)) throw new ReminderError('Autopay: same message, another message, or no message')
+  if (autopayAction !== 'same' && cur.action !== 'whatsapp') throw new ReminderError('Only a WhatsApp rule has an autopay message')
+  if (autopayAction === 'template') {
+    if (typeof autopayTemplateKey !== 'string') throw new ReminderError('Choose the message clients on autopay get')
+    const exists = (await db.query('SELECT 1 FROM billing_message_templates WHERE key = $1', [autopayTemplateKey])).rowCount
+    if (!exists) throw new ReminderError('That message does not exist', 400)
+  }
   if (cur.action === 'whatsapp' && enabled) {
     const t = (await db.query('SELECT meta_approved FROM billing_message_templates WHERE key = $1', [cur.template_key])).rows[0]
     if (!t) throw new ReminderError('This rule has no message template', 409, 'no_template')
   }
   await db.query(
-    'UPDATE billing_reminder_rules SET days = $2, enabled = $3, label = $4, updated_by = $5, updated_at = NOW() WHERE key = $1',
-    [key, days, enabled, label.trim(), actorId]
+    `UPDATE billing_reminder_rules SET days = $2, enabled = $3, label = $4, updated_by = $5, autopay_action = $6, autopay_template_key = $7, updated_at = NOW()
+      WHERE key = $1`,
+    [key, days, enabled, label.trim(), actorId, autopayAction, autopayTemplateKey]
   )
-  await audit(db, { actorId, action: 'reminders.rule_saved', entityType: 'rule', entityId: key, details: { days, enabled } })
+  await audit(db, { actorId, action: 'reminders.rule_saved', entityType: 'rule', entityId: key, details: { days, enabled, autopayAction, autopayTemplateKey } })
+  // Drafts made under the old setting now hold the wrong message.
+  if (autopayAction !== (cur.autopay_action ?? 'same') || autopayTemplateKey !== (cur.autopay_template_key ?? null)) {
+    await cancelIneligible(db, { now, actorId })
+  }
 }
 
 export async function saveTemplate(db, key, patch, { actorId }) {
@@ -275,7 +290,8 @@ export async function cancelIneligible(db, { now = new Date(), actorId = null } 
   const world = await loadWorld(db, { today, settings, consent })
   const byInvoice = new Map(world.invoices.map((i) => [i.id, i]))
   const pending = (await db.query('SELECT * FROM billing_reminders WHERE state = ANY($1)', [CANCELLABLE])).rows
-  const triggers = new Map((await db.query('SELECT key, trigger FROM billing_reminder_rules')).rows.map((r) => [r.key, r.trigger]))
+  const rules = new Map((await loadRules(db)).map((r) => [r.key, r]))
+  const triggers = new Map([...rules.values()].map((r) => [r.key, r.trigger]))
   let cancelled = 0
   for (const r of pending) {
     const inv = byInvoice.get(Number(r.invoice_id))
@@ -283,9 +299,9 @@ export async function cancelIneligible(db, { now = new Date(), actorId = null } 
     const expired = triggers.get(r.rule_key) === 'before_due' && r.due_date && r.due_date < today
     let reason = expired ? 'expired' : inv
       ? cancellationReason(
-        { obligationKey: r.obligation_key, ruleKey: r.rule_key, state: r.state, dueDate: r.due_date },
+        { obligationKey: r.obligation_key, ruleKey: r.rule_key, state: r.state, dueDate: r.due_date, templateKey: r.template_key },
         inv, world.contacts.get(Number(r.client_id)) || null, world.linkedClientIds.has(Number(r.client_id)),
-        { today, staleAfterDays: settings.staleAfterDays, firmConsent: world.firmConsent },
+        { today, staleAfterDays: settings.staleAfterDays, firmConsent: world.firmConsent, rule: rules.get(r.rule_key) },
       )
       : 'void'
     // A staff follow-up is a phone call, not a WhatsApp message: missing
@@ -422,7 +438,8 @@ export async function dispatch(db, provider, { now = new Date(), env = process.e
   await cancelIneligible(db, { now })
 
   const today = todayInFirmTz(now)
-  const triggers = new Map((await db.query('SELECT key, trigger FROM billing_reminder_rules')).rows.map((r) => [r.key, r.trigger]))
+  const rules = new Map((await loadRules(db)).map((r) => [r.key, r]))
+  const triggers = new Map([...rules.values()].map((r) => [r.key, r.trigger]))
   const templateRows = (await db.query('SELECT key, meta_approved, languages FROM billing_message_templates')).rows
   const approvedTemplates = new Set(templateRows.filter((t) => t.meta_approved).map((t) => t.key))
   // The language code is the template's, not part of the approved wording, so
@@ -466,9 +483,9 @@ export async function dispatch(db, provider, { now = new Date(), env = process.e
     else if (!inv) reason = 'void'
     else {
       reason = cancellationReason(
-        { obligationKey: r.obligation_key, ruleKey: r.rule_key, state: 'approved', dueDate: r.due_date },
+        { obligationKey: r.obligation_key, ruleKey: r.rule_key, state: 'approved', dueDate: r.due_date, templateKey: r.template_key },
         { ...fromInvoiceRow(inv), id: Number(inv.id), notInLatestReport: inv.not_in_latest_report },
-        contact, linked, { today, staleAfterDays: settings.staleAfterDays, firmConsent },
+        contact, linked, { today, staleAfterDays: settings.staleAfterDays, firmConsent, rule: rules.get(r.rule_key) },
       )
     }
     if (!reason && (!k?.phone_e164 || k.phone_e164 !== r.to_phone)) reason = 'number_changed'

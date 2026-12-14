@@ -106,6 +106,20 @@ const timeOf = (iso) => {
  * opt-in at all). Opting in again after an opt-out restores consent.
  * An unparseable opt-out timestamp counts as opted out (fail closed).
  */
+/**
+ * The template a messaging rule sends for this invoice, or null when the
+ * rule sends a client on autopay nothing. Only a report that says Yes counts
+ * as autopay: an invoice the report says nothing about gets the rule's own
+ * message.
+ */
+export function templateFor(rule, invoice) {
+  if (rule.action === 'staff_followup') return null
+  if (invoice?.autopay !== true) return rule.templateKey
+  if (rule.autopayAction === 'skip') return null
+  if (rule.autopayAction === 'template' && rule.autopayTemplateKey) return rule.autopayTemplateKey
+  return rule.templateKey
+}
+
 function isOptedOut(contact) {
   if (!contact || contact.optedOutAt == null) return false
   const out = timeOf(contact.optedOutAt)
@@ -227,6 +241,7 @@ export function evaluateReminders({ invoices, contacts, linkedClientIds, rules, 
       else if (messaging && (!contact || !normalizePhone(contact.phone))) reason = 'no_contact'
       else if (messaging && isOptedOut(contact)) reason = 'opted_out'
       else if (messaging && !hasConsent(contact, firmConsent)) reason = 'no_opt_in'
+      else if (messaging && templateFor(rule, inv) === null) reason = 'autopay'
       else if (handled.has(`${key}|${rule.key}`)) reason = 'already_handled'
       else {
         const later = (existingRulesByObligation.get(key) || []).find((r) => isLaterStage(r, rule))
@@ -255,7 +270,7 @@ export function evaluateReminders({ invoices, contacts, linkedClientIds, rules, 
         obligationKey: key,
         ruleKey: rule.key,
         action: isMessage ? 'whatsapp' : 'staff_followup',
-        templateKey: isMessage ? rule.templateKey : null,
+        templateKey: isMessage ? templateFor(rule, inv) : null,
         language,
         dueDate: due,
         balanceCents: inv.balanceCents,
@@ -321,7 +336,7 @@ export function renderMessage(template, language, params) {
  * settled precedes due_date_changed: paying an installment usually moves the
  * next installment date, and "paid" is the truth staff need to see.
  */
-export function cancellationReason(reminder, invoice, contact, linked, { today, staleAfterDays = 10, firmConsent = null } = {}) {
+export function cancellationReason(reminder, invoice, contact, linked, { today, staleAfterDays = 10, firmConsent = null, rule = null } = {}) {
   if (!PENDING_STATES.includes(reminder.state)) return null
   let reason = null
   if (!invoice || invoice.status === 'void') reason = 'void'
@@ -332,6 +347,9 @@ export function cancellationReason(reminder, invoice, contact, linked, { today, 
   else if (!contact || !normalizePhone(contact.phone) || !hasConsent(contact, firmConsent) || isOptedOut(contact)) reason = 'opted_out'
   else if (!linked) reason = 'unlinked'
   else if (invoice.notInLatestReport || !invoice.reportDate || invoice.reportDate < addDays(today, -staleAfterDays)) reason = 'stale'
+  // Drafted before the client's autopay (or the rule's autopay setting)
+  // changed: the message it holds is no longer the one they should get.
+  else if (rule && reminder.templateKey && templateFor(rule, invoice) !== reminder.templateKey) reason = 'autopay_changed'
   if (reason && !(reason in CANCEL_REASONS)) throw new Error(`Unknown cancel reason ${reason}`)
   return reason
 }

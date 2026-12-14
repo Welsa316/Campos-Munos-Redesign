@@ -386,8 +386,8 @@ export async function approveImport(db, jobId, { actorId, matchContext = {} } = 
         `INSERT INTO billing_invoices (external_invoice_id, client_id, client_name, invoice_date, due_date, total_cents, paid_cents,
             balance_cents, balance_source, currency, source_status, status, review_reason, payment_plan_text,
             next_installment_date, next_installment_cents, last_payment_date, last_report_date, last_import_job_id,
-            last_verified_at, not_in_latest_report)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,NOW(),FALSE)
+            autopay, last_verified_at, not_in_latest_report)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,NOW(),FALSE)
          ON CONFLICT (external_invoice_id) DO UPDATE SET
            client_id = EXCLUDED.client_id, client_name = EXCLUDED.client_name, invoice_date = EXCLUDED.invoice_date,
            due_date = EXCLUDED.due_date, total_cents = EXCLUDED.total_cents, paid_cents = EXCLUDED.paid_cents,
@@ -396,11 +396,11 @@ export async function approveImport(db, jobId, { actorId, matchContext = {} } = 
            payment_plan_text = EXCLUDED.payment_plan_text, next_installment_date = EXCLUDED.next_installment_date,
            next_installment_cents = EXCLUDED.next_installment_cents, last_payment_date = EXCLUDED.last_payment_date,
            last_report_date = EXCLUDED.last_report_date, last_import_job_id = EXCLUDED.last_import_job_id,
-           last_verified_at = NOW(), not_in_latest_report = FALSE, updated_at = NOW()
+           autopay = EXCLUDED.autopay, last_verified_at = NOW(), not_in_latest_report = FALSE, updated_at = NOW()
          RETURNING *`,
         [rec.externalInvoiceId, cid, rec.clientName, rec.invoiceDate, rec.dueDate, rec.totalCents, rec.paidCents,
           rec.balanceCents, rec.balanceSource, rec.currency, rec.sourceStatus, rec.status, rec.reviewReason, rec.paymentPlanText,
-          rec.nextInstallmentDate, rec.nextInstallmentCents, rec.lastPaymentDate, rec.reportDate, jobId]
+          rec.nextInstallmentDate, rec.nextInstallmentCents, rec.lastPaymentDate, rec.reportDate, jobId, rec.autopay ?? null]
       )
       await client.query(
         `INSERT INTO billing_invoice_revisions (invoice_id, import_job_id, before, after, changes) VALUES ($1, $2, $3, $4, $5)`,
@@ -572,6 +572,7 @@ export function fromInvoiceRow(r) {
     status: r.status,
     reviewReason: r.review_reason,
     paymentPlanText: r.payment_plan_text,
+    autopay: r.autopay ?? null,
     nextInstallmentDate: toDateString(r.next_installment_date),
     nextInstallmentCents: num(r.next_installment_cents),
     lastPaymentDate: toDateString(r.last_payment_date),

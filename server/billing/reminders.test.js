@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   GRACE_DAYS, daysBetween, addDays, relevantDueDate, amountDueCents, formatDueDate, evaluateReminders,
-  renderMessage, cancellationReason, sendingWindow, assertTransition, normalizePhone,
+  renderMessage, cancellationReason, sendingWindow, assertTransition, normalizePhone, templateFor,
 } from './reminders.js'
 import { DEFAULT_TEMPLATES, TRANSITIONS, REMINDER_STATES, obligationKey } from './reminderModel.js'
 
@@ -475,4 +475,47 @@ test('normalizePhone', () => {
   assert.equal(normalizePhone('(104) 555-0101'), null) // NANP area code cannot start with 1
   assert.equal(normalizePhone(''), null)
   assert.equal(normalizePhone(null), null)
+})
+
+// ---- autopay ----------------------------------------------------------------------
+
+const AUTOPAY_DUE = rule({ key: 'due_in_3', days: 3, autopayAction: 'template', autopayTemplateKey: 'payment_autopay_reminder' })
+const AUTOPAY_SKIP = rule({ key: 'overdue_3', trigger: 'after_due', days: 3, templateKey: 'payment_overdue', autopayAction: 'skip' })
+
+test('a client on autopay gets the rule\'s autopay message; everyone else, the usual one', () => {
+  const invoices = [invoice({ id: 1, clientId: 7, autopay: true }), invoice({ id: 2, clientId: 7, externalInvoiceId: 'INV-2', autopay: false }),
+    invoice({ id: 3, clientId: 7, externalInvoiceId: 'INV-3', autopay: null })]
+  const r = run({ invoices, rules: [AUTOPAY_DUE] })
+  assert.deepEqual(r.candidates.map((c) => [c.invoiceId, c.templateKey]),
+    [[1, 'payment_autopay_reminder'], [2, 'payment_due_soon'], [3, 'payment_due_soon']])
+})
+
+test('a rule set to send clients on autopay nothing skips them and says why', () => {
+  const invoices = [invoice({ autopay: true, dueDate: '2026-10-30', status: 'overdue' })]
+  const r = run({ invoices, rules: [AUTOPAY_SKIP] })
+  assert.deepEqual(r.candidates, [])
+  assert.deepEqual(reasons(r), ['autopay'])
+  // "Same message" sends the rule's own template to them too.
+  const same = run({ invoices, rules: [{ ...AUTOPAY_SKIP, autopayAction: 'same' }] })
+  assert.deepEqual(same.candidates.map((c) => c.templateKey), ['payment_overdue'])
+})
+
+test('a draft whose message no longer fits the client\'s autopay is cancelled', () => {
+  const rem = { obligationKey: obligationKey('INV-1', '2026-11-05'), ruleKey: 'due_in_3', state: 'draft', templateKey: 'payment_due_soon' }
+  const opts = { today: TODAY, rule: AUTOPAY_DUE }
+  assert.equal(cancellationReason(rem, invoice({ autopay: false }), contact(), true, opts), null)
+  assert.equal(cancellationReason(rem, invoice({ autopay: true }), contact(), true, opts), 'autopay_changed')
+  assert.equal(cancellationReason({ ...rem, templateKey: 'payment_autopay_reminder' }, invoice({ autopay: true }), contact(), true, opts), null)
+  assert.equal(templateFor(FOLLOWUP_14, invoice({ autopay: true })), null, 'a staff task has no message to choose')
+})
+
+test('the autopay template is the firm\'s message 2, with the real date', () => {
+  const t = DEFAULT_TEMPLATES.find((x) => x.key === 'payment_autopay_reminder')
+  const es = renderMessage(t, 'es', { dueDate: '15 de enero de 2027' })
+  const en = renderMessage(t, 'en', { dueDate: 'January 15, 2027' })
+  assert.match(es.preview, /se procesará automáticamente el 15 de enero de 2027\. No se requiere ninguna acción/)
+  assert.match(en.preview, /will be processed automatically on January 15, 2027\. No action is required/)
+  assert.equal(es.languageCode, 'es')
+  assert.equal(en.languageCode, 'en')
+  assert.doesNotMatch(es.preview + en.preview, /enlace de pago|payment link/, 'no payment link for a client whose card is charged')
 })

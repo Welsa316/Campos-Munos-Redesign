@@ -170,6 +170,16 @@ paid this month, Balance Remaining → balance due.
   preview instead of being listed as an error each month.
 - Re-importing next month replaces the next installment date with the one
   the new report gives, even though the balance has moved.
+- **Autopay decides which reminder a client gets.** The Autopay column is
+  read as Yes or No (Sí also counts). Anything else is shown as a warning and
+  the client is treated as not on autopay. Each WhatsApp rule says what a
+  client on autopay gets (Billing → Reminders → Rules & templates): the same
+  message, another template, or nothing. The "due soon" rules send
+  `payment_autopay_reminder` (the firm's message 2, with no payment link);
+  the overdue rules send everyone "payment not received", as the firm's own
+  instructions do. A draft made before a client's autopay changed, or before
+  a rule's autopay setting changed, is cancelled ("autopay changed") rather
+  than sent with the wrong message. The next stage drafts the right one.
 
 ## 5. Activating the eImmigration API (later)
 
