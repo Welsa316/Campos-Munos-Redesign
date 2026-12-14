@@ -234,40 +234,5 @@ export function reconcilePayment(existing, p) {
   return changes.length ? { action: 'update', changes, reason: 'Correction to a payment already imported' } : { action: 'unchanged', changes, reason: null }
 }
 
-/**
- * Roll a client's invoices up into the summary pushed to monday.com.
- * Void invoices are ignored. Any invoice needing review makes the client
- * 'needs_review': we do not publish a status we are unsure of.
- */
-export function summarizeClient(invoices, payments = [], { today } = {}) {
-  const live = invoices.filter((i) => i.status !== 'void')
-  if (!live.length) {
-    return { overallStatus: 'no_invoices', outstandingCents: 0, lastPaymentDate: lastDate(invoices, payments), nextDueDate: null }
-  }
-  const outstanding = live.reduce((sum, i) => sum + (i.balanceCents > 0 ? i.balanceCents : 0), 0)
-  let overallStatus
-  if (live.some((i) => i.status === 'needs_review')) overallStatus = 'needs_review'
-  else if (live.some((i) => i.status === 'overdue')) overallStatus = 'overdue'
-  else if (outstanding === 0) overallStatus = 'paid'
-  else if (live.some((i) => i.status === 'partial' || (i.status === 'paid'))) overallStatus = 'partial'
-  else overallStatus = 'unpaid'
-
-  const upcoming = live
-    .filter((i) => i.balanceCents > 0 && i.status !== 'needs_review')
-    .map((i) => (i.paymentPlanText || i.nextInstallmentDate ? i.nextInstallmentDate : i.dueDate))
-    .filter(Boolean)
-    .filter((d) => !today || d >= today)
-    .sort()
-  return { overallStatus, outstandingCents: outstanding, lastPaymentDate: lastDate(invoices, payments), nextDueDate: upcoming[0] || null }
-}
-
-function lastDate(invoices, payments) {
-  const dates = [
-    ...invoices.map((i) => i.lastPaymentDate),
-    ...payments.filter((p) => p.paymentType === 'payment').map((p) => p.paymentDate),
-  ].filter(Boolean).sort()
-  return dates.at(-1) || null
-}
-
 export { MONEY_FIELDS }
-export default { mergeWithExisting, deriveStatus, toInvoiceRecord, reconcileInvoice, absentInvoices, paymentDedupeKey, reconcilePayment, summarizeClient }
+export default { mergeWithExisting, deriveStatus, toInvoiceRecord, reconcileInvoice, absentInvoices, paymentDedupeKey, reconcilePayment }

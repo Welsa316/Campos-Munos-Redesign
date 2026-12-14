@@ -94,14 +94,13 @@ export function approveSummary(counts = {}, phonesWritten = 0, lang = 'en') {
   return `${invoices} ${payments}${numbers}. ${tb(lang, 'approve.note')}`
 }
 
-/** After approving: "Applied: 12 invoices, 3 payments, 2 clients linked to monday.com by eImmigration ID." */
+/** After approving: "Applied: 12 invoices, 3 payments." */
 export function appliedSummary(applied = {}, lang = 'en') {
   const line = tb(lang, 'applied.line', {
     invoices: tb(lang, 'count.invoice', { count: num(applied.invoices, lang) }),
     payments: tb(lang, 'count.payment', { count: num(applied.payments, lang) }),
   })
-  const links = applied.links ? tb(lang, 'applied.links', { count: num(applied.links, lang) }) : ''
-  return `${line}${links}.`
+  return `${line}.`
 }
 
 // --- reminders -----------------------------------------------------------------------

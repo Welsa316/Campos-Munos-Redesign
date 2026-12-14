@@ -23,6 +23,19 @@ export const SECTIONS = {
 
 export const UPDATES = [
   {
+    id: 'monday-removed',
+    at: '2026-12-14T18:59:00Z',
+    section: 'billing',
+    any: ['billing.view', 'billing.import', 'billing.reminders', 'billing.configure'],
+    title: 'monday.com is no longer used: the eImmigration report is the only source',
+    summary: 'Payment reminders now go to every client the report shows with an outstanding invoice, as long as they have a WhatsApp number and consent. Nobody has to be on a monday.com board first.',
+    points: [
+      'The Client matching and monday.com tabs are gone, and so is the monday.com card under Integrations.',
+      'Imports no longer link clients to monday.com, and invoices no longer show a monday.com section.',
+      'Clients who were skipped before because they had no monday.com record will now get drafts. Every draft still waits for approval.',
+    ],
+  },
+  {
     id: 'autopay-reminders',
     at: '2026-12-14T18:41:00Z',
     section: 'billing',

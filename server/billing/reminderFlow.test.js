@@ -1,5 +1,5 @@
 // End-to-end simulated reminder flow over the real HTTP API and Postgres,
-// with the mock monday board and the mock WhatsApp sender. Synthetic data.
+// with the mock WhatsApp sender. Synthetic data.
 //
 // Uses its own database (<TEST_DATABASE_URL's name>_reminders, created if
 // missing) so it can run in parallel with billingFlow.test.js. Same safety
@@ -26,7 +26,7 @@ const PORTAL = 'http://portal.test'
 let nowIso = '2026-11-27T16:00:00Z' // Friday 10:00 Central
 const CLOCK = () => new Date(nowIso)
 
-let server, base, adminCookie, staffCookie, db, mondayMock, wa, inbound, midBatchProvider
+let server, base, adminCookie, staffCookie, db, wa, inbound, midBatchProvider
 
 before(async () => {
   if (SKIP) return
@@ -53,13 +53,11 @@ before(async () => {
   staffCookie = cookie(users.rows[1])
 
   const { addFallbackHandlers } = await import('../app.js')
-  const { createMockMondayProvider } = await import('./providers/monday/mock.js')
   const { createMockWhatsAppProvider } = await import('./providers/whatsapp/mock.js')
   inbound = await import('./whatsappInbound.js')
   const { createBillingRouter } = await import('../routes/billing.js')
   const express = (await import('express')).default
   const cookieParser = (await import('cookie-parser')).default
-  mondayMock = createMockMondayProvider()
   wa = createMockWhatsAppProvider({
     // Receipts go through the same handler as Meta's webhook.
     onStatus: (st) => inbound.handleWhatsAppEvent(db, {
@@ -70,10 +68,10 @@ before(async () => {
   const app = express()
   app.use(cookieParser())
   app.use(express.json({ limit: '100kb' }))
-  app.use('/api/billing', createBillingRouter({ env: { MONDAY_PROVIDER: 'mock', WHATSAPP_PROVIDER: 'mock', WHATSAPP_SENDING_ENABLED: 'true' }, mondayProvider: mondayMock, whatsappProvider: wa, now: CLOCK }))
+  app.use('/api/billing', createBillingRouter({ env: { WHATSAPP_PROVIDER: 'mock', WHATSAPP_SENDING_ENABLED: 'true' }, whatsappProvider: wa, now: CLOCK }))
   // The real provider, never enabled: proves the sending gate.
   const metaLike = { mode: 'meta', describe: () => ({}), sendTemplate: async () => { throw new Error('must not be called') } }
-  app.use('/api/billing-meta', createBillingRouter({ env: { WHATSAPP_PROVIDER: 'meta' }, mondayProvider: mondayMock, whatsappProvider: metaLike, now: CLOCK }))
+  app.use('/api/billing-meta', createBillingRouter({ env: { WHATSAPP_PROVIDER: 'meta' }, whatsappProvider: metaLike, now: CLOCK }))
   // A provider whose delivery receipt reaches us before its send call even
   // returns (Meta can be that fast): the receipt must not be lost.
   let fastN = 0
@@ -86,9 +84,9 @@ before(async () => {
       return { ok: true, providerMessageId: id, simulated: true }
     },
   }
-  app.use('/api/billing-fast', createBillingRouter({ env: { WHATSAPP_PROVIDER: 'mock', WHATSAPP_SENDING_ENABLED: 'true' }, mondayProvider: mondayMock, whatsappProvider: fast, now: CLOCK }))
+  app.use('/api/billing-fast', createBillingRouter({ env: { WHATSAPP_PROVIDER: 'mock', WHATSAPP_SENDING_ENABLED: 'true' }, whatsappProvider: fast, now: CLOCK }))
   // Simulated sending without the switch: must not send either.
-  app.use('/api/billing-off', createBillingRouter({ env: { WHATSAPP_PROVIDER: 'mock' }, mondayProvider: mondayMock, whatsappProvider: wa, now: CLOCK }))
+  app.use('/api/billing-off', createBillingRouter({ env: { WHATSAPP_PROVIDER: 'mock' }, whatsappProvider: wa, now: CLOCK }))
   // A sender that, mid-batch, sees the next reminder's invoice get paid
   // (an import approved while the batch is being sent).
   const midBatch = {
@@ -102,7 +100,7 @@ before(async () => {
     },
   }
   midBatchProvider = midBatch
-  app.use('/api/billing-mid', createBillingRouter({ env: { WHATSAPP_PROVIDER: 'mock', WHATSAPP_SENDING_ENABLED: 'true' }, mondayProvider: mondayMock, whatsappProvider: midBatch, now: CLOCK }))
+  app.use('/api/billing-mid', createBillingRouter({ env: { WHATSAPP_PROVIDER: 'mock', WHATSAPP_SENDING_ENABLED: 'true' }, whatsappProvider: midBatch, now: CLOCK }))
   addFallbackHandlers(app)
   server = app.listen(0)
   await new Promise((r) => server.once('listening', r))
@@ -147,18 +145,13 @@ async function importCsv(csv, reportDate) {
 const clientId = async (eim) => Number((await db.query('SELECT id FROM billing_clients WHERE eimmigration_client_id = $1', [eim])).rows[0].id)
 const reminders = async () => (await db.query('SELECT id, rule_key, state, cancel_reason, client_id, attempts FROM billing_reminders ORDER BY id')).rows.map((r) => ({ ...r, id: Number(r.id) }))
 const enable = (key, days) => call('PUT', `/api/billing/reminders/rules/${key}`, { body: { enabled: true, ...(days != null ? { days } : {}) } })
-const STATUS_MAP = { paid: 'PAID', partial: 'Partial', unpaid: 'Not Due Yet', overdue: 'DUE', needs_review: 'ON HOLD', no_invoices: 'New client' }
 
 test('reminder flow, end to end, with simulated WhatsApp', { skip: SKIP }, async (t) => {
   const summary = fs.readFileSync(join(FIX, 'invoice_summary.csv'), 'utf8')
 
-  await t.test('setup: board, import, automatic links', async () => {
-    const boardId = (await call('GET', '/api/billing/monday/boards')).json[0].id
-    const cfg = await call('PUT', '/api/billing/monday/config', { body: { boardId, eimIdColumnId: 'eim_id', columnMap: { status: { columnId: 'estado_pago', labels: STATUS_MAP } } } })
-    assert.equal(cfg.status, 200, cfg.text)
+  await t.test('setup: import (the report is the only source; nothing else is linked)', async () => {
     await importCsv(summary, '2026-11-26')
-    const linked = (await db.query('SELECT COUNT(*)::int AS n FROM billing_client_links')).rows[0].n
-    assert.equal(linked, 4)
+    assert.equal((await db.query('SELECT COUNT(*)::int AS n FROM billing_client_links')).rows[0].n, 0)
   })
 
   let c3
@@ -552,13 +545,12 @@ test('autopay: the report decides which reminder each client gets', { skip: SKIP
       WHERE i.external_invoice_id = $1 AND r.rule_key = 'due_in_3' ORDER BY r.id DESC LIMIT 1`, [inv])).rows[0]
   nowIso = '2026-12-12T16:00:00Z' // three days before the 15th
 
-  await t.test('setup: import, link, consent', async () => {
+  await t.test('setup: import, consent', async () => {
     await importCsv(report('Yes', 'No'), '2026-12-10')
     const stored = (await db.query("SELECT external_invoice_id, autopay FROM billing_invoices WHERE external_invoice_id LIKE 'AP-%' ORDER BY 1")).rows
     assert.deepEqual(stored, [{ external_invoice_id: 'AP-1', autopay: true }, { external_invoice_id: 'AP-2', autopay: false }])
     for (const [eim, phone] of [['AUTO-1', '+1 504 555 0201'], ['AUTO-2', '+1 504 555 0202']]) {
       const id = await clientId(eim)
-      await db.query("INSERT INTO billing_client_links (client_id, system, external_id, method) VALUES ($1, 'monday', $2, 'manual')", [id, `board-${eim}`])
       assert.equal((await call('PUT', `/api/billing/contacts/${id}`, { body: { phone, language: 'es' } })).status, 200)
       assert.equal((await call('POST', `/api/billing/contacts/${id}/opt-in`, { body: { source: 'intake form' } })).status, 200)
     }

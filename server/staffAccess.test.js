@@ -222,23 +222,22 @@ test('staff roles and capabilities', { skip: SKIP }, async (t) => {
     assert.equal((await call('GET', '/api/whatsapp/conversations', { cookie: c })).status, 200)
     for (const [m, p] of [
       ['GET', '/api/billing/overview'], ['GET', '/api/billing/invoices/1'], ['GET', '/api/billing/imports'],
-      ['POST', '/api/billing/imports'], ['POST', '/api/billing/imports/1/approve'], ['GET', '/api/billing/matching'],
-      ['POST', '/api/billing/monday/sync/preview'], ['PUT', '/api/billing/monday/config'], ['GET', '/api/billing/integrations'],
+      ['POST', '/api/billing/imports'], ['POST', '/api/billing/imports/1/approve'], ['GET', '/api/billing/integrations'],
       ['GET', '/api/billing/reminders'], ['POST', '/api/billing/reminders/approve'], ['PUT', '/api/billing/reminders/settings'],
     ]) {
       assert.equal((await call(m, p, { cookie: c, body: {} })).status, 403, `${m} ${p}`)
     }
   })
 
-  await t.test('billing paralegal: imports, sync, reminders, WhatsApp; no website leads', async () => {
+  await t.test('billing paralegal: imports, reminders, WhatsApp; no website leads', async () => {
     const c = users.paraCookie
     const me = await call('GET', '/api/auth/verify', { cookie: c })
     assert.ok(!me.json.capabilities.some((x) => x.startsWith('crm.')), me.json.capabilities.join(','))
-    for (const p of ['/api/billing/overview', '/api/billing/imports', '/api/billing/reminders', '/api/billing/monday', '/api/whatsapp/conversations']) {
+    for (const p of ['/api/billing/overview', '/api/billing/imports', '/api/billing/reminders', '/api/whatsapp/conversations']) {
       assert.equal((await call('GET', p, { cookie: c })).status, 200, p)
     }
     // Allowed actions reach the handler (which may then reject the body).
-    for (const [m, p] of [['POST', '/api/billing/imports/999/approve'], ['POST', '/api/billing/monday/sync/preview'], ['POST', '/api/billing/reminders/approve'], ['POST', '/api/billing/matching/999']]) {
+    for (const [m, p] of [['POST', '/api/billing/imports/999/approve'], ['POST', '/api/billing/reminders/approve']]) {
       assert.notEqual((await call(m, p, { cookie: c, body: { ids: [] } })).status, 403, `${m} ${p}`)
     }
     for (const [m, p, body] of [
@@ -247,11 +246,9 @@ test('staff roles and capabilities', { skip: SKIP }, async (t) => {
       ['POST', `/api/submissions/${users.leadId}/notes`, { body: 'x' }],
       ['POST', `/api/submissions/${users.leadId}/reply`, { body: 'x' }],
       ['GET', '/api/submissions/export/csv'],
-      ['PUT', '/api/billing/monday/config', {}], ['PUT', '/api/billing/reminders/settings', {}],
-      // The administrator's alone: integrations, the monday.com board and
-      // columns, the team and the activity log.
-      ['GET', '/api/billing/integrations'], ['GET', '/api/billing/monday/boards'], ['GET', '/api/billing/monday/boards/1/columns'],
-      ['POST', '/api/billing/monday/check'], ['GET', '/api/team'], ['GET', '/api/activity'],
+      ['PUT', '/api/billing/reminders/settings', {}],
+      // The administrator's alone: integrations, the team and the activity log.
+      ['GET', '/api/billing/integrations'], ['GET', '/api/team'], ['GET', '/api/activity'],
     ]) {
       assert.equal((await call(m, p, { cookie: c, body })).status, 403, `${m} ${p}`)
     }

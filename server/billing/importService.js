@@ -10,11 +10,10 @@ import crypto from 'crypto'
 import pg from 'pg'
 import { parseReport } from './parsers/index.js'
 import { detectMapping, applyManualMapping, detectReportType, missingFieldWarnings } from './columnMapping.js'
-import { normalizeRows } from './normalize.js'
+import { normalizeRows, normalizeName } from './normalize.js'
 import {
   reconcileInvoice, reconcilePayment, paymentDedupeKey, absentInvoices,
 } from './reconcile.js'
-import { matchClient, loadLinks, normalizeName } from './matching.js'
 import { REPORT_TYPES } from './model.js'
 import { audit } from './audit.js'
 
@@ -102,11 +101,7 @@ function mappingToNames(headers, mapping) {
 
 // --- preview ----------------------------------------------------------------------
 
-/**
- * @param {object} matchContext { items, eimIdColumnId } from the monday provider
- *   (empty items when no board is configured: everything is 'unmatched').
- */
-export async function previewImport(db, jobId, { mapping: overrides = null, reportType = null, reportDate = null, actorId = null, matchContext = {}, now = new Date() } = {}) {
+export async function previewImport(db, jobId, { mapping: overrides = null, reportType = null, reportDate = null, actorId = null, now = new Date() } = {}) {
   const job = await loadJob(db, jobId)
   if (!['uploaded', 'previewed'].includes(job.status)) throw new ImportError(`This import is already ${job.status}`, 409, 'bad_state')
   if (!job.raw_file) throw new ImportError('The uploaded file has been purged; upload it again', 410, 'purged')
@@ -147,7 +142,7 @@ export async function previewImport(db, jobId, { mapping: overrides = null, repo
     return { jobId, ready: false, fieldWarnings: warnings, stats: null }
   }
   const asOfDate = effectiveReportDate
-  const plan = await planChanges(db, normalized, { reportType: type, reportDate: effectiveReportDate, asOfDate, matchContext, mappedFields: Object.keys(mapping.fields) })
+  const plan = await planChanges(db, normalized, { reportType: type, reportDate: effectiveReportDate, asOfDate, mappedFields: Object.keys(mapping.fields) })
 
   const client = await db.connect()
   try {
@@ -161,9 +156,9 @@ export async function previewImport(db, jobId, { mapping: overrides = null, repo
     await client.query('DELETE FROM billing_import_rows WHERE job_id = $1', [jobId])
     for (const r of plan.rows) {
       await client.query(
-        `INSERT INTO billing_import_rows (job_id, row_number, kind, record, issues, action, changes, match_status)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-        [jobId, r.rowNumber, r.kind, JSON.stringify(r.record), JSON.stringify(r.issues), r.action, JSON.stringify(r.changes), r.matchStatus]
+        `INSERT INTO billing_import_rows (job_id, row_number, kind, record, issues, action, changes)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [jobId, r.rowNumber, r.kind, JSON.stringify(r.record), JSON.stringify(r.issues), r.action, JSON.stringify(r.changes)]
       )
     }
     const fileIssues = [...fieldWarnings, ...(normalized.issues || [])]
@@ -198,7 +193,7 @@ export async function previewImport(db, jobId, { mapping: overrides = null, repo
  * Compute what every row would do against the current database. Used by
  * preview, and again by approve to detect drift.
  */
-async function planChanges(db, normalized, { reportType, reportDate, asOfDate, matchContext, mappedFields = null }) {
+async function planChanges(db, normalized, { reportType, reportDate, asOfDate, mappedFields = null }) {
   const invoices = normalized.invoices || []
   const payments = normalized.payments || []
 
@@ -227,23 +222,6 @@ async function planChanges(db, normalized, { reportType, reportDate, asOfDate, m
     : []
   const payByKey = new Map(existingPays.map((r) => [r.dedupe_key, fromPaymentRow(r)]))
 
-  // Matching per distinct eImmigration client in the file.
-  const { links, linkedItemIds } = await loadLinks(db)
-  const clientIds = [...new Set([...invoices, ...payments].map((r) => r.externalClientId).filter(Boolean))]
-  const knownClients = clientIds.length
-    ? (await db.query('SELECT id, eimmigration_client_id FROM billing_clients WHERE eimmigration_client_id = ANY($1)', [clientIds])).rows
-    : []
-  const clientDbId = new Map(knownClients.map((c) => [c.eimmigration_client_id, Number(c.id)]))
-  const matchByClient = new Map()
-  for (const r of [...invoices, ...payments]) {
-    if (!r.externalClientId || matchByClient.has(r.externalClientId)) continue
-    matchByClient.set(r.externalClientId, matchClient(
-      { id: clientDbId.get(r.externalClientId) ?? -1, eimmigrationClientId: r.externalClientId, displayName: r.clientName },
-      { links, linkedItemIds, items: matchContext.items || [], eimIdColumnId: matchContext.eimIdColumnId || null },
-    ))
-  }
-  const matchStatusOf = (r) => (r.externalClientId ? matchByClient.get(r.externalClientId).status : 'no_client_id')
-
   const rows = []
   const counts = { insert: 0, update: 0, unchanged: 0, skip: 0, stale: 0 }
   const payCounts = { insert: 0, update: 0, unchanged: 0, skip: 0 }
@@ -254,7 +232,7 @@ async function planChanges(db, normalized, { reportType, reportDate, asOfDate, m
     if (r.record) statuses[r.record.status] = (statuses[r.record.status] || 0) + 1
     rows.push({
       rowNumber: inv.rowNumber, kind: 'invoice', action: r.action, changes: r.changes, issues: inv.issues || [],
-      record: { input: stripRaw(inv), proposed: r.record, reason: r.reason }, matchStatus: matchStatusOf(inv),
+      record: { input: stripRaw(inv), proposed: r.record, reason: r.reason },
     })
   }
   for (const [i, p] of payments.entries()) {
@@ -262,7 +240,7 @@ async function planChanges(db, normalized, { reportType, reportDate, asOfDate, m
     payCounts[r.action]++
     rows.push({
       rowNumber: p.rowNumber, kind: 'payment', action: r.action, changes: r.changes, issues: p.issues || [],
-      record: { input: stripRaw(p), reason: r.reason, dedupeKey: payKeys[i] }, matchStatus: matchStatusOf(p),
+      record: { input: stripRaw(p), reason: r.reason, dedupeKey: payKeys[i] },
     })
   }
 
@@ -272,10 +250,6 @@ async function planChanges(db, normalized, { reportType, reportDate, asOfDate, m
     absent = absentInvoices(all, ids, reportType)
   }
 
-  const matching = { linked: 0, matched_by_id: 0, ambiguous: 0, unmatched: 0, no_client_id: 0 }
-  for (const m of matchByClient.values()) matching[m.status]++
-  matching.no_client_id = new Set([...invoices, ...payments].filter((r) => !r.externalClientId).map((r) => normalizeName(r.clientName))).size
-
   const phones = await planPhones(db, [...invoices, ...payments])
 
   const warnings = rows.reduce((n, r) => n + r.issues.filter((i) => i.severity === 'warning').length, 0)
@@ -283,12 +257,11 @@ async function planChanges(db, normalized, { reportType, reportDate, asOfDate, m
   const stats = {
     counts: { invoices: invoices.length, payments: payments.length, ...prefix('invoice_', counts), ...prefix('payment_', payCounts), absent: absent.length, warnings, errors },
     statuses,
-    matching,
     phones: phones.counts,
     absentInvoiceIds: absent.slice(0, 200),
   }
   const fingerprint = sha256(JSON.stringify(rows.map((r) => [r.kind, r.rowNumber, r.action, r.changes])) + JSON.stringify(absent))
-  return { rows, stats, fingerprint, absent, matchByClient, phones: phones.list }
+  return { rows, stats, fingerprint, absent, phones: phones.list }
 }
 
 /**
@@ -336,7 +309,7 @@ const stripRaw = ({ raw, ...rest }) => rest
 
 // --- approve ----------------------------------------------------------------------
 
-export async function approveImport(db, jobId, { actorId, matchContext = {} } = {}) {
+export async function approveImport(db, jobId, { actorId } = {}) {
   const client = await db.connect()
   try {
     await client.query('BEGIN')
@@ -354,7 +327,7 @@ export async function approveImport(db, jobId, { actorId, matchContext = {} } = 
     const reportDate = job.report_date ? toDateString(job.report_date) : null
     if (!reportDate) throw new ImportError('This import has no report date. Preview it again.', 409, 'no_report_date')
     const asOfDate = reportDate
-    const plan = await planChanges(client, normalized, { reportType: job.report_type, reportDate, asOfDate, matchContext, mappedFields: Object.keys(job.mapping || {}) })
+    const plan = await planChanges(client, normalized, { reportType: job.report_type, reportDate, asOfDate, mappedFields: Object.keys(job.mapping || {}) })
     if (plan.fingerprint !== job.preview_fingerprint) {
       throw new ImportError('Billing data changed since this preview was made. Preview it again before approving.', 409, 'stale_preview')
     }
@@ -374,7 +347,7 @@ export async function approveImport(db, jobId, { actorId, matchContext = {} } = 
       return Number(rows[0].id)
     }
 
-    const applied = { invoices: 0, payments: 0, links: 0, phones: 0 }
+    const applied = { invoices: 0, payments: 0, phones: 0 }
     for (const row of plan.rows) {
       if (row.kind !== 'invoice' || !['insert', 'update'].includes(row.action)) continue
       const rec = row.record.proposed
@@ -443,25 +416,6 @@ export async function approveImport(db, jobId, { actorId, matchContext = {} } = 
       applied.payments++
     }
 
-    // A match by the eImmigration ID on the monday item is deterministic:
-    // persist it so later imports and syncs use the stored link.
-    // Only links staff saw in the preview: the board may have changed since.
-    const previewedIdMatches = new Set(staged
-      .filter((r) => r.match_status === 'matched_by_id')
-      .map((r) => r.record?.input?.externalClientId)
-      .filter(Boolean))
-    for (const [eimId, m] of plan.matchByClient) {
-      if (m.status !== 'matched_by_id' || !previewedIdMatches.has(eimId)) continue
-      const cid = await clientIdFor(eimId, null)
-      const item = (matchContext.items || []).find((it) => it.id === m.itemIds[0])
-      const res = await client.query(
-        `INSERT INTO billing_client_links (client_id, system, external_id, external_label, method, approved_by)
-         VALUES ($1, 'monday', $2, $3, 'external_id', $4) ON CONFLICT (system, external_id) DO NOTHING`,
-        [cid, m.itemIds[0], item?.name ?? null, actorId]
-      )
-      applied.links += res.rowCount
-    }
-
     // WhatsApp numbers from the report. Only ever fills an empty number or
     // replaces one an earlier report set: a number staff saved is theirs.
     for (const p of plan.phones) {
@@ -493,8 +447,6 @@ export async function approveImport(db, jobId, { actorId, matchContext = {} } = 
       )
     }
 
-    // Any monday.com preview made before this import now shows old figures.
-    await client.query("UPDATE billing_sync_jobs SET status = 'superseded' WHERE status = 'previewed'")
     await client.query(
       `UPDATE billing_import_jobs SET status = 'applied', approved_by = $2, applied_at = NOW() WHERE id = $1`,
       [jobId, actorId]

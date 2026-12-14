@@ -173,7 +173,6 @@ export const DEFAULT_TEMPLATES = [
 
 /** Why an obligation does not get a reminder (shown to staff). */
 export const SUPPRESSION_REASONS = {
-  not_linked: 'Client is not linked to a monday.com record',
   no_contact: 'No WhatsApp number on file',
   no_opt_in: 'Client has not opted in to WhatsApp messages',
   opted_out: 'Client opted out of WhatsApp messages',
@@ -198,6 +197,8 @@ export const CANCEL_REASONS = {
   needs_review: 'Invoice now needs review',
   no_balance: 'Nothing owed any more',
   opted_out: 'Client opted out',
+  // No longer produced (monday.com is not used); kept so older cancelled
+  // reminders still show their reason.
   unlinked: 'Client link removed',
   stale: 'Billing data went stale before sending',
   staff: 'Cancelled by staff',

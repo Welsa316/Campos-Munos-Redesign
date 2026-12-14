@@ -1,6 +1,6 @@
 // WhatsApp numbers from the eImmigration report, and the firm-wide consent
 // policy (consent taken on intake forms and payment plan agreements), over
-// the real HTTP API and Postgres with the mock monday board. Synthetic data.
+// the real HTTP API and Postgres. Synthetic data.
 //
 // Uses its own database (<TEST_DATABASE_URL's name>_consent, created if
 // missing) so it can run in parallel with the other flow tests. Same safety
@@ -50,7 +50,6 @@ before(async () => {
   staffCookie = cookie(users.rows[1])
 
   const { addFallbackHandlers } = await import('../app.js')
-  const { createMockMondayProvider } = await import('./providers/monday/mock.js')
   const { createMockWhatsAppProvider } = await import('./providers/whatsapp/mock.js')
   const { createBillingRouter } = await import('../routes/billing.js')
   const express = (await import('express')).default
@@ -59,8 +58,8 @@ before(async () => {
   app.use(cookieParser())
   app.use(express.json({ limit: '100kb' }))
   app.use('/api/billing', createBillingRouter({
-    env: { MONDAY_PROVIDER: 'mock', WHATSAPP_PROVIDER: 'mock' },
-    mondayProvider: createMockMondayProvider(), whatsappProvider: createMockWhatsAppProvider(), now: CLOCK,
+    env: { WHATSAPP_PROVIDER: 'mock' },
+    whatsappProvider: createMockWhatsAppProvider(), now: CLOCK,
   }))
   addFallbackHandlers(app)
   server = app.listen(0)
@@ -119,14 +118,7 @@ const evaluate = async () => (await call('POST', '/api/billing/reminders/evaluat
 const reasonCount = (r, reason) => r.suppressed.find((s) => s.reason === reason)?.count || 0
 
 test('numbers from the report and firm-wide consent', { skip: SKIP }, async (t) => {
-  await t.test('setup: monday board linked by eImmigration ID, one rule on', async () => {
-    const boards = await call('GET', '/api/billing/monday/boards')
-    assert.equal(boards.status, 200, boards.text)
-    const boardId = boards.json[0].id
-    const cfg = await call('PUT', '/api/billing/monday/config', {
-      body: { boardId, eimIdColumnId: 'eim_id', columnMap: { status: { columnId: 'estado_pago', labels: { paid: 'PAID' } } } },
-    })
-    assert.equal(cfg.status, 200, cfg.text)
+  await t.test('setup: one rule on', async () => {
     // The rules are seeded the first time the reminder setup is read.
     assert.equal((await call('GET', '/api/billing/reminders/config')).json.consent.firmPolicy, false, 'the policy starts off')
     assert.equal((await call('PUT', '/api/billing/reminders/rules/due_in_3', { body: { enabled: true } })).status, 200)

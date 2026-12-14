@@ -132,12 +132,6 @@
           </section>
 
           <section>
-            <h3 class="text-[10px] uppercase tracking-[0.1em] text-gray-500 font-semibold mb-2">monday.com</h3>
-            <p v-if="!detail.mondayLinks.length" class="text-gray-500">{{ notLinked[0] }}<router-link :to="{ name: 'BillingMatching' }" class="text-brand-navy underline">{{ t('detail.link_it') }}</router-link>{{ notLinked[1] }}</p>
-            <ul v-else><li v-for="l in detail.mondayLinks" :key="l.external_id" class="text-gray-700">{{ l.external_label || l.external_id }} <span class="text-gray-500">({{ t(l.method === 'manual' ? 'detail.linked_by_staff' : 'detail.matched_by_id') }})</span></li></ul>
-          </section>
-
-          <section>
             <h3 class="text-[10px] uppercase tracking-[0.1em] text-gray-500 font-semibold mb-2">{{ t('history') }}</h3>
             <ol class="space-y-2">
               <li v-for="r in detail.revisions" :key="r.id" class="ring-1 ring-gray-100 rounded-lg px-3 py-2">
@@ -157,13 +151,13 @@ import { ref, computed, watch, onMounted, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useBillingApi } from '../api.js'
 import { money as moneyIn, shortDate as dateIn } from '../format.js'
-import { invoiceHistory, around } from '../billingText.js'
+import { invoiceHistory } from '../billingText.js'
 import { useT } from '../../../i18n/translator.js'
 import { BILLING } from '../../../i18n/billing.js'
 import { can } from '../../../composables/useAuth.js'
 
 // The list is basic payment status (billing.status); an invoice's payments,
-// revisions and monday.com links are billing records (billing.view).
+// and revisions are billing records (billing.view).
 const canOpen = can('billing.view')
 import StatusPill from '../components/StatusPill.vue'
 import LoadError from '../../../components/LoadError.vue'
@@ -185,8 +179,6 @@ const FILTERS = [
 const { t, lang, locale } = useT(BILLING)
 const money = (cents) => moneyIn(cents, locale.value)
 const shortDate = (value) => dateIn(value, locale.value)
-// "Client not linked yet. {link}." around the link.
-const notLinked = computed(() => around(t('detail.not_linked'), 'link'))
 
 const api = useBillingApi()
 const route = useRoute()

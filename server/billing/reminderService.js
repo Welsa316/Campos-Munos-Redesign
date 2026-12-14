@@ -274,13 +274,12 @@ async function loadWorld(db, { today, settings, consent }) {
     // name in eImmigration ("María" from "María García Pérez").
     firstName: c.first_name || String(c.display_name || '').trim().split(/\s+/)[0] || null,
   }]))
-  const linkedClientIds = new Set((await db.query("SELECT DISTINCT client_id FROM billing_client_links WHERE system = 'monday'")).rows.map((r) => Number(r.client_id)))
-  return { invoices, contacts, linkedClientIds, today, staleAfterDays: settings.staleAfterDays, firmConsent: firmConsentOf(consent) }
+  return { invoices, contacts, today, staleAfterDays: settings.staleAfterDays, firmConsent: firmConsentOf(consent) }
 }
 
 /**
  * Cancel pending reminders whose obligation no longer qualifies (paid, due
- * date moved, voided, needs review, opted out, unlinked, stale). Run after
+ * date moved, voided, needs review, opted out, stale). Run after
  * every import, link change and contact change, and before every send.
  */
 export async function cancelIneligible(db, { now = new Date(), actorId = null } = {}) {
@@ -300,13 +299,13 @@ export async function cancelIneligible(db, { now = new Date(), actorId = null } 
     let reason = expired ? 'expired' : inv
       ? cancellationReason(
         { obligationKey: r.obligation_key, ruleKey: r.rule_key, state: r.state, dueDate: r.due_date, templateKey: r.template_key },
-        inv, world.contacts.get(Number(r.client_id)) || null, world.linkedClientIds.has(Number(r.client_id)),
+        inv, world.contacts.get(Number(r.client_id)) || null,
         { today, staleAfterDays: settings.staleAfterDays, firmConsent: world.firmConsent, rule: rules.get(r.rule_key) },
       )
       : 'void'
     // A staff follow-up is a phone call, not a WhatsApp message: missing
-    // consent or a monday link is no reason to drop it.
-    if (r.action === 'staff_followup' && ['opted_out', 'unlinked'].includes(reason)) reason = null
+    // consent is no reason to drop it.
+    if (r.action === 'staff_followup' && reason === 'opted_out') reason = null
     if (!reason) continue
     const res = await db.query(
       `UPDATE billing_reminders SET state = 'cancelled', cancel_reason = $2, cancelled_at = NOW(), updated_at = NOW()
@@ -468,7 +467,6 @@ export async function dispatch(db, provider, { now = new Date(), env = process.e
     )).rows[0]
     const k = (await db.query('SELECT * FROM billing_client_contacts WHERE client_id = $1', [r.client_id])).rows[0]
     const contact = k ? { phone: k.phone_e164, optedInAt: k.opted_in_at, optedOutAt: k.opted_out_at } : null
-    const linked = (await db.query("SELECT 1 FROM billing_client_links WHERE client_id = $1 AND system = 'monday' LIMIT 1", [r.client_id])).rowCount > 0
 
     const window = sendingWindow(now.toISOString(), { ...settings, timeZone: k?.timezone && validTimeZone(k.timezone) ? k.timezone : settings.timeZone })
     if (!window.open) {
@@ -485,7 +483,7 @@ export async function dispatch(db, provider, { now = new Date(), env = process.e
       reason = cancellationReason(
         { obligationKey: r.obligation_key, ruleKey: r.rule_key, state: 'approved', dueDate: r.due_date, templateKey: r.template_key },
         { ...fromInvoiceRow(inv), id: Number(inv.id), notInLatestReport: inv.not_in_latest_report },
-        contact, linked, { today, staleAfterDays: settings.staleAfterDays, firmConsent, rule: rules.get(r.rule_key) },
+        contact, { today, staleAfterDays: settings.staleAfterDays, firmConsent, rule: rules.get(r.rule_key) },
       )
     }
     if (!reason && (!k?.phone_e164 || k.phone_e164 !== r.to_phone)) reason = 'number_changed'

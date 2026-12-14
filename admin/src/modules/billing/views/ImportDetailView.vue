@@ -92,7 +92,7 @@
           </button>
         </header>
 
-        <div class="p-5 grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-3">
+        <div class="p-5 grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-3">
           <div v-for="tile in tiles" :key="tile.label" class="rounded-lg bg-brand-light ring-1 ring-gray-100 px-3 py-2.5">
             <p class="text-[10px] font-ui text-gray-600 leading-tight">{{ t(tile.label) }}</p>
             <p :class="tile.count && tile.tone ? tile.tone : 'text-gray-900'" class="font-ui text-xl font-light tabular-nums mt-1">{{ tile.count }}</p>
@@ -124,12 +124,11 @@
                 <th scope="col" class="text-left font-semibold px-2 py-2">{{ t('col.record') }}</th>
                 <th scope="col" class="text-left font-semibold px-2 py-2">{{ t('col.client') }}</th>
                 <th scope="col" class="text-left font-semibold px-2 py-2">{{ t('col.result') }}</th>
-                <th scope="col" class="text-left font-semibold px-2 py-2">monday.com</th>
                 <th scope="col" class="text-left font-semibold px-5 py-2">{{ t('col.details') }}</th>
               </tr>
             </thead>
             <tbody>
-              <tr v-if="!job.rows.length"><td colspan="6" class="px-5 py-6 text-center text-gray-500">{{ t('rows.none') }}</td></tr>
+              <tr v-if="!job.rows.length"><td colspan="5" class="px-5 py-6 text-center text-gray-500">{{ t('rows.none') }}</td></tr>
               <tr v-for="r in job.rows" :key="r.kind + r.row_number" class="border-b border-gray-50 align-top">
                 <td class="px-5 py-2.5 tabular-nums text-gray-500">{{ r.row_number }}</td>
                 <td class="px-2 py-2.5 text-gray-800 whitespace-nowrap">
@@ -142,7 +141,6 @@
                   <span :class="ACTION[r.action]?.tone" class="inline-block text-[10px] font-semibold uppercase tracking-[0.08em] px-2 py-0.5 rounded">{{ word('action.', r.action) }}</span>
                   <div v-if="r.record.proposed" class="mt-1"><StatusPill :status="r.record.proposed.status" /></div>
                 </td>
-                <td class="px-2 py-2.5 text-gray-600 whitespace-nowrap">{{ word('match.', r.match_status) }}</td>
                 <td class="px-5 py-2.5 text-gray-700 max-w-[28rem]">
                   <p v-for="i in r.issues" :key="i.code + i.field" :class="i.severity === 'error' ? 'text-brand-red' : 'text-amber-700'">{{ i.message }}</p>
                   <p v-if="r.record.reason && !r.issues.length" class="text-gray-600">{{ r.record.reason }}</p>
@@ -211,7 +209,7 @@ const ROW_FILTERS = [
 const { t, lang, locale } = useT(BILLING)
 const money = (cents) => moneyIn(cents, locale.value)
 const shortDate = (value) => dateIn(value, locale.value)
-// A value the server sends with a word for it (a row's kind, result, match),
+// A value the server sends with a word for it (a row's kind or result),
 // or the value itself when it is new.
 const word = (prefix, value) => (hasWord(BILLING, prefix + value) ? t(prefix + value) : value)
 
@@ -264,7 +262,6 @@ async function downloadExceptions() {
 
 const tiles = computed(() => {
   const c = job.value?.stats?.counts || {}
-  const m = job.value?.stats?.matching || {}
   return [
     { label: 'tile.new_invoices', count: c.invoice_insert || 0 },
     { label: 'tile.changed_invoices', count: c.invoice_update || 0 },
@@ -272,7 +269,6 @@ const tiles = computed(() => {
     { label: 'tile.skipped', count: (c.invoice_skip || 0) + (c.payment_skip || 0), tone: 'text-brand-red' },
     { label: 'tile.stale', count: c.invoice_stale || 0, tone: 'text-amber-700' },
     { label: 'tile.new_payments', count: c.payment_insert || 0 },
-    { label: 'tile.need_match', count: (m.ambiguous || 0) + (m.unmatched || 0), tone: 'text-amber-700' },
     { label: 'tile.needs_review', count: job.value?.stats?.statuses?.needs_review || 0, tone: 'text-violet-700' },
   ]
 })

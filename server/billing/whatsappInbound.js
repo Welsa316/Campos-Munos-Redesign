@@ -8,7 +8,7 @@
 //                    that client's pending reminders.
 // Messages from numbers we have no billing contact for are ignored here (the
 // webhook still stores them).
-import { normalizeName } from './matching.js'
+import { normalizeName } from './normalize.js'
 import { audit } from './audit.js'
 
 const STATUS_RANK = { pending: 0, unknown: 0, sent: 1, delivered: 2, read: 3 }
