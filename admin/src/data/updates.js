@@ -24,7 +24,7 @@ export const SECTIONS = {
 export const UPDATES = [
   {
     id: 'payment-plan-report-as-exported',
-    at: '2026-12-14T00:00:00Z',
+    at: '2026-12-14T04:40:00Z',
     section: 'billing',
     any: ['billing.import', 'billing.reminders', 'billing.configure'],
     title: 'The monthly Payment Plan Report imports as it comes out of eImmigration',
