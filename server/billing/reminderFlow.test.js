@@ -315,6 +315,25 @@ test('reminder flow, end to end, with simulated WhatsApp', { skip: SKIP }, async
     assert.equal((await db.query('SELECT COUNT(*)::int AS n FROM billing_early_receipts')).rows[0].n, 0)
   })
 
+  await t.test('a draft keeps its wording but is sent with the template\'s current language code', async () => {
+    // Drafted while English was still en_US, which Meta refused with 132001.
+    const c4 = await clientId('EIM-C-0004')
+    const inv = (await db.query("SELECT id FROM billing_invoices WHERE external_invoice_id = 'INV-1004'")).rows[0].id
+    await call('PUT', `/api/billing/contacts/${c4}`, { body: { phone: '+1 504 555 0104', language: 'en' } })
+    await call('POST', `/api/billing/contacts/${c4}/opt-in`, { body: { source: 'intake form' } })
+    await db.query(`INSERT INTO billing_reminders (obligation_key, rule_key, invoice_id, client_id, action, state, to_phone, due_date, template_key, language, params, approved_at)
+      VALUES ('INV-1004@2026-08-01', 'old_english_code', $1, $2, 'whatsapp', 'approved', '15045550104', '2026-08-01', 'payment_overdue', 'en', $3, NOW())`,
+    [inv, c4, JSON.stringify({ metaName: 'payment_overdue', languageCode: 'en_US', bodyParams: ['August 1, 2026'] })])
+    const d = await call('POST', '/api/billing/reminders/dispatch')
+    assert.equal(d.json.sent, 1, d.text)
+    const last = wa.getSentLog().at(-1)
+    assert.equal(last.templateName, 'payment_overdue')
+    assert.equal(last.languageCode, 'en')
+    assert.deepEqual(last.bodyParams, ['August 1, 2026'])
+    const msg = (await db.query('SELECT language_code FROM billing_messages ORDER BY id DESC LIMIT 1')).rows[0]
+    assert.equal(msg.language_code, 'en')
+  })
+
   await t.test('the real provider never sends while WHATSAPP_SENDING_ENABLED is off', async () => {
     const d = await call('POST', '/api/billing-meta/reminders/dispatch')
     assert.equal(d.json.skipped, 'sending_disabled')
@@ -492,6 +511,20 @@ test('reminder settings, rules and templates keep only known, typed values', { s
     assert.deepEqual(await stored('payment_due_soon'), { params: OLD_PARAMS, languages: OLD }, 'saved by staff: left alone')
 
     // Back to the shipped wording for the tests that follow.
+    await db.query('UPDATE billing_message_templates SET meta_approved = FALSE, updated_by = NULL')
+    await seedReminderDefaults(db)
+  })
+
+  await t.test('an English template set up as en_US becomes en on deploy, even once approved, and keeps its wording', async () => {
+    const { seedReminderDefaults } = await import('./reminderModel.js')
+    const adminId = (await db.query("SELECT id FROM admin_users WHERE role = 'admin' LIMIT 1")).rows[0].id
+    const before_ = (await db.query("SELECT languages FROM billing_message_templates WHERE key = 'payment_due_soon'")).rows[0].languages
+    const old = { ...before_, en: { ...before_.en, code: 'en_US', body: before_.en.body + ' (firm wording)' } }
+    await db.query("UPDATE billing_message_templates SET languages = $1, meta_approved = TRUE, updated_by = $2 WHERE key = 'payment_due_soon'", [JSON.stringify(old), adminId])
+    await seedReminderDefaults(db)
+    const after_ = (await db.query("SELECT languages FROM billing_message_templates WHERE key = 'payment_due_soon'")).rows[0].languages
+    assert.deepEqual(after_, { ...old, en: { ...old.en, code: 'en' } })
+
     await db.query('UPDATE billing_message_templates SET meta_approved = FALSE, updated_by = NULL')
     await seedReminderDefaults(db)
   })

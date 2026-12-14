@@ -97,7 +97,8 @@ decision is the firm's, and it must be made before anything below.
    temporary token.
 3. In WhatsApp Manager → Message templates, submit the templates from
    Billing → Reminders → Rules & templates, **word for word**, category
-   **Utility**, in Spanish (`es`) and English (`en_US`), with the same
+   **Utility**, in Spanish (`es`) and English (`en`, shown as "English",
+   not "English (US)"), with the same
    placeholders in the same order. When Meta approves them, tick
    "Approved by Meta" in the portal. Edit the wording there first if the
    firm wants changes; Meta must approve the final text.

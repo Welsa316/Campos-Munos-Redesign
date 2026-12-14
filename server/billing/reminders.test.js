@@ -313,9 +313,9 @@ test('renderMessage in Spanish: the firm\'s wording with the real due date, noth
   })
 })
 
-test('renderMessage in English: exact preview and en_US code', () => {
+test('renderMessage in English: exact preview and en code', () => {
   const r = renderMessage(OVERDUE, 'en', { ...P, dueDate: 'October 30, 2026' })
-  assert.equal(r.languageCode, 'en_US')
+  assert.equal(r.languageCode, 'en')
   assert.equal(r.fallback, false)
   assert.equal(r.preview, [
     'This is an automated message from Campos Munos Law, LLC.',

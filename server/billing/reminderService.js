@@ -423,7 +423,11 @@ export async function dispatch(db, provider, { now = new Date(), env = process.e
 
   const today = todayInFirmTz(now)
   const triggers = new Map((await db.query('SELECT key, trigger FROM billing_reminder_rules')).rows.map((r) => [r.key, r.trigger]))
-  const approvedTemplates = new Set((await db.query('SELECT key FROM billing_message_templates WHERE meta_approved')).rows.map((r) => r.key))
+  const templateRows = (await db.query('SELECT key, meta_approved, languages FROM billing_message_templates')).rows
+  const approvedTemplates = new Set(templateRows.filter((t) => t.meta_approved).map((t) => t.key))
+  // The language code is the template's, not part of the approved wording, so
+  // a correction to it reaches drafts made before it.
+  const codeOf = (key, lang) => templateRows.find((t) => t.key === key)?.languages?.[lang]?.code
 
   const claimed = (await db.query(
     `UPDATE billing_reminders SET state = 'queued', queued_at = NOW(), updated_at = NOW()
@@ -483,10 +487,11 @@ export async function dispatch(db, provider, { now = new Date(), env = process.e
     const attempt = r.attempts + 1
     const idempotencyKey = `reminder-${r.id}-attempt-${attempt}`
     const p = r.params || {}
+    const languageCode = codeOf(r.template_key, r.language) || p.languageCode
     const msg = (await db.query(
       `INSERT INTO billing_messages (reminder_id, provider_mode, simulated, to_phone, template_name, language_code, body_params, idempotency_key, status)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending') ON CONFLICT (idempotency_key) DO NOTHING RETURNING id`,
-      [r.id, provider.mode, provider.mode === 'mock', r.to_phone, p.metaName, p.languageCode, JSON.stringify(p.bodyParams || []), idempotencyKey]
+      [r.id, provider.mode, provider.mode === 'mock', r.to_phone, p.metaName, languageCode, JSON.stringify(p.bodyParams || []), idempotencyKey]
     )).rows[0]
     if (!msg) {
       // This attempt was already started by someone: its outcome is unknown.
@@ -499,7 +504,7 @@ export async function dispatch(db, provider, { now = new Date(), env = process.e
     let res
     try {
       res = await provider.sendTemplate({
-        to: r.to_phone, templateName: p.metaName, languageCode: p.languageCode, bodyParams: p.bodyParams || [], idempotencyKey,
+        to: r.to_phone, templateName: p.metaName, languageCode, bodyParams: p.bodyParams || [], idempotencyKey,
       })
     } catch (err) {
       res = { ok: false, outcome: 'unknown', error: { code: err.code || 'exception', message: 'Send threw', retryable: false } }

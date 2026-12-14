@@ -90,7 +90,7 @@ export const DEFAULT_TEMPLATES = [
         ),
       },
       en: {
-        code: 'en_US',
+        code: 'en',
         body: paragraphs(
           'This is an automated message from Campos Munos Law, LLC.',
           'Good day,',
@@ -119,7 +119,7 @@ export const DEFAULT_TEMPLATES = [
         ),
       },
       en: {
-        code: 'en_US',
+        code: 'en',
         body: paragraphs(
           'This is an automated message from Campos Munos Law, LLC.',
           'Good day,',
@@ -220,4 +220,12 @@ export async function seedReminderDefaults(db) {
       [t.key, t.metaName, JSON.stringify(t.params), JSON.stringify(t.languages)]
     )
   }
+  // The English templates were first set up as en_US, which WhatsApp Manager
+  // calls "English (US)". The firm's are "English" (en), and Meta refuses a
+  // send whose code names a language the template does not have (132001).
+  // Staff cannot edit the code in the portal, so every en_US came from here.
+  await db.query(
+    `UPDATE billing_message_templates SET languages = jsonb_set(languages, '{en,code}', '"en"'), updated_at = NOW()
+      WHERE languages->'en'->>'code' = 'en_US'`
+  )
 }
