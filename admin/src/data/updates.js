@@ -37,7 +37,7 @@ export const UPDATES = [
   },
   {
     id: 'monday-removed',
-    at: '2026-12-15T00:00:00Z',
+    at: '2026-12-14T18:59:00Z',
     section: 'billing',
     any: ['billing.view', 'billing.import', 'billing.reminders', 'billing.configure'],
     title: 'monday.com is no longer used: the eImmigration report is the only source',
