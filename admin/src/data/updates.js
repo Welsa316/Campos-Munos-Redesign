@@ -23,6 +23,21 @@ export const SECTIONS = {
 
 export const UPDATES = [
   {
+    id: 'payment-plan-report-as-exported',
+    at: '2026-12-14T00:00:00Z',
+    section: 'billing',
+    any: ['billing.import', 'billing.reminders', 'billing.configure'],
+    title: 'The monthly Payment Plan Report imports as it comes out of eImmigration',
+    summary: 'Upload the CML Payment Plan Report without editing it. The portal reads "15th" in Payment Due Date as the 15th of the report\'s month, and works out from Paid This Month who has already paid.',
+    points: [
+      'Enter the date the report was made when you preview it: the due days are read against that month.',
+      'A client whose Paid This Month covers the Monthly Payment is due again next month, so they get no "payment not received" reminder.',
+      'A client who paid only part of this month is flagged on their row, so you can check before approving a reminder.',
+      'The Status column is not imported: it describes the month, not the invoice.',
+      'The totals, notes and status key under the table are left out and shown as one line, not as errors.',
+    ],
+  },
+  {
     id: 'reminder-templates-firm-wording',
     at: '2026-12-11T02:00:00Z',
     section: 'billing',
