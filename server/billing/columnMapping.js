@@ -66,6 +66,7 @@ export const HEADER_ALIASES = {
     'Next Installment Amount', 'Next Installment', 'Next Payment Amount', 'Installment Amount', 'Monthly Payment',
     'Monto de la Proxima Cuota', 'Monto del Proximo Pago', 'Monto de Cuota', 'Cuota',
   ],
+  paidThisMonth: ['Paid This Month', 'Amount Paid This Month', 'Paid This Period', 'Pagado Este Mes', 'Monto Pagado Este Mes'],
   lastPaymentDate: [
     'Last Payment Date', 'Last Payment', 'Last Paid', 'Date Last Paid', 'Last Payment On',
     'Fecha del Ultimo Pago', 'Ultimo Pago',
@@ -185,8 +186,20 @@ export function detectMapping(headers) {
     source[c.key] = 'alias'
     usedHeaders.add(c.idx)
   }
+  // In a monthly payment-plan report (one with a "Paid This Month" column) a
+  // bare "Status" says how this month's installment stands (Pending, Paid),
+  // not whether the invoice is paid: read as invoice status, a client who
+  // paid this month would look paid in full with a balance left. Staff can
+  // still map it by hand.
+  if (fields.paidThisMonth !== undefined && fields.invoiceStatus !== undefined
+    && BARE_STATUS.has(normalizeHeader(headers[fields.invoiceStatus]))) {
+    delete fields.invoiceStatus
+    delete source.invoiceStatus
+  }
   return finish(headers, fields, source)
 }
+
+const BARE_STATUS = new Set(['status', 'estado', 'estatus'])
 
 /**
  * Start from the detected mapping and apply staff overrides.

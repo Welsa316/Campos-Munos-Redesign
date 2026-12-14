@@ -144,6 +144,32 @@ relying on imports:
    layout (with synthetic values only), set `ALIASES_VERIFIED = true`, and run
    the tests.
 
+### The firm's monthly Payment Plan Report
+
+The firm's "CML Payment Plan Report" (one row per payment plan) imports
+exactly as exported. Its columns map on their own: Payment Due Date →
+due date, Monthly Payment → next installment amount, Paid This Month →
+paid this month, Balance Remaining → balance due.
+
+- **"15th" is read as that day of the report's month**, so the report date
+  must be entered in the preview. A day the month does not have (the 30th in
+  February) becomes its last day. A full date in the column is used as it is.
+- **A month already paid moves on.** When Paid This Month covers the Monthly
+  Payment, the next installment is the same day next month (December's 15th
+  becomes January 15). Without this, a client who already paid would get a
+  "payment not received" reminder. Part of a month paid keeps this month's
+  date and shows a warning on the row, because a reminder would still say the
+  payment was not received.
+- **Status is not imported.** In this report it describes the month
+  (Pending, Paid, Partial), not the invoice. Read as invoice status, a client
+  who paid this month would look paid in full with money still owed, so the
+  importer leaves it unmapped whenever a Paid This Month column is present.
+- **Totals, notes and the status legend under the table are left out**: a row
+  with no invoice ID, and no client ID or no amounts, is counted once in the
+  preview instead of being listed as an error each month.
+- Re-importing next month replaces the next installment date with the one
+  the new report gives, even though the balance has moved.
+
 ## 5. Activating the eImmigration API (later)
 
 The adapter boundary is `server/billing/providers/billing/index.js`. No

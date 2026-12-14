@@ -122,6 +122,9 @@ export function mergeWithExisting(existing, inv, mappedFields) {
   const merged = { ...inv }
   for (const [field, source] of Object.entries(SOURCE_OF)) {
     if (present.has(source)) continue
+    // Read from a day of the month in the due date column: this report did
+    // give it, even though no next-installment column is mapped.
+    if (field === 'nextInstallmentDate' && inv.installmentFromDay) continue
     if (field === 'paidCents') continue
     if (field === 'sourceStatus') continue
     merged[field] = existing[field] ?? null
@@ -136,7 +139,7 @@ export function mergeWithExisting(existing, inv, mappedFields) {
   // kept, so an invoice on a plan with no current installment date becomes
   // needs_review instead of being guessed.
   if (!balanceUnchanged) {
-    if (!present.has('nextInstallmentDate')) merged.nextInstallmentDate = null
+    if (!present.has('nextInstallmentDate') && !inv.installmentFromDay) merged.nextInstallmentDate = null
     if (!present.has('nextInstallmentAmount')) merged.nextInstallmentCents = null
   }
   if (!present.has('invoiceStatus')) {

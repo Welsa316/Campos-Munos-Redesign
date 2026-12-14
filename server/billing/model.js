@@ -22,6 +22,9 @@ export const CANONICAL_FIELDS = [
   { key: 'paymentPlan', label: 'Payment plan', kind: 'text' },
   { key: 'nextInstallmentDate', label: 'Next installment due', kind: 'date' },
   { key: 'nextInstallmentAmount', label: 'Next installment amount', kind: 'money' },
+  // A monthly payment-plan report: what the client has paid towards this
+  // month's installment. Used only to tell whether this month is covered.
+  { key: 'paidThisMonth', label: 'Paid this month (payment plan)', kind: 'money' },
   { key: 'lastPaymentDate', label: 'Last payment date', kind: 'date' },
   { key: 'currency', label: 'Currency', kind: 'text' },
   { key: 'reportDate', label: 'Report generated', kind: 'date' },

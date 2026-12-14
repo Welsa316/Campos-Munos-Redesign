@@ -14,7 +14,7 @@
 
 import { REPORT_TYPES } from './model.js'
 import { parseMoneyToCents, formatCents } from './money.js'
-import { parseDate } from './dates.js'
+import { parseDate, daysInMonth } from './dates.js'
 import { normalizePhone } from './reminders.js'
 
 const STATUS_HINTS = {
@@ -56,6 +56,28 @@ export function paymentTypeFrom(text) {
 }
 
 const collapse = (s) => s.replace(/\s+/g, ' ').trim()
+
+/** "15th", "1st", "22nd": a day of the month, or null for anything else. */
+export function dayOfMonth(text) {
+  const m = /^(\d{1,2})\s*(st|nd|rd|th)$/i.exec(String(text ?? '').trim())
+  if (!m) return null
+  const d = Number(m[1])
+  return d >= 1 && d <= 31 ? d : null
+}
+
+/**
+ * That day in the month of `date` ('YYYY-MM-DD'), moved on by `addMonths`.
+ * A day the month does not have is its last day (the 30th in February is
+ * the 28th or 29th).
+ */
+export function dayInMonth(date, day, addMonths = 0) {
+  const [y0, m0] = date.split('-').map(Number)
+  const index = y0 * 12 + (m0 - 1) + addMonths
+  const y = Math.floor(index / 12)
+  const m = (index % 12) + 1
+  const d = Math.min(day, daysInMonth(y, m))
+  return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+}
 
 function normalizeCurrency(text, fallback) {
   if (text === null) return { currency: fallback, error: null }
@@ -122,6 +144,7 @@ export function normalizeRows(table, mapping, { reportType, reportDate = null, d
   const invoices = []
   const payments = []
   let skippedBlankRows = 0
+  let skippedNoteRows = 0
 
   table.rows.forEach((row, i) => {
     const rowNumber = i + 1
@@ -136,6 +159,19 @@ export function normalizeRows(table, mapping, { reportType, reportDate = null, d
       const hasInv = ['totalAmount', 'paidAmount', 'balanceAmount'].some((k) => cell(row, k) !== null)
       isPayment = hasPay && !hasInv
     } else isPayment = false
+
+    // Formatted reports put totals, notes and a legend under the table. A row
+    // with no invoice ID and either no client ID or no amount at all is one
+    // of those, not a client: it could never be imported, and listing each
+    // as an error every month would teach staff to ignore errors. They are
+    // counted once instead. A client row missing only its invoice ID still
+    // carries amounts, so it stays an error.
+    const NOTE_AMOUNTS = ['totalAmount', 'paidAmount', 'balanceAmount', 'nextInstallmentAmount', 'paidThisMonth']
+    if (!isPayment && fields.externalInvoiceId !== undefined && text(row, 'externalInvoiceId') === null
+      && (text(row, 'externalClientId') === null || NOTE_AMOUNTS.every((k) => cell(row, k) === null))) {
+      skippedNoteRows++
+      return
+    }
 
     const issues = []
     const issue = (field, code, severity, message) => issues.push({ field, code, severity, message })
@@ -214,8 +250,35 @@ export function normalizeRows(table, mapping, { reportType, reportDate = null, d
     const balanceCents = money('balanceAmount')
     const nextInstallmentCents = money('nextInstallmentAmount')
     const invoiceDate = date('invoiceDate')
-    const dueDate = date('dueDate')
-    const nextInstallmentDate = date('nextInstallmentDate')
+    // A monthly payment-plan report gives the day a plan is due ("15th")
+    // rather than a date. It is that day in the report's own month, and it is
+    // the plan's next installment, whichever date column it sits in.
+    const dueDay = dayOfMonth(cell(row, 'dueDate'))
+    const installmentDay = dayOfMonth(cell(row, 'nextInstallmentDate'))
+    const dueDate = dueDay === null ? date('dueDate') : null
+    let nextInstallmentDate = installmentDay === null ? date('nextInstallmentDate') : null
+    const day = installmentDay ?? (nextInstallmentDate === null ? dueDay : null)
+    let installmentFromDay = false
+    if (day !== null) {
+      if (!resolvedReportDate) {
+        const key = installmentDay !== null ? 'nextInstallmentDate' : 'dueDate'
+        issue(key, 'day_needs_report_date', 'error', `"${cell(row, key)}" is a day of the month: enter the report date so it can be read as a date.`)
+      } else {
+        nextInstallmentDate = dayInMonth(resolvedReportDate, day)
+        installmentFromDay = true
+      }
+    }
+    // What was paid towards this month's installment. When it covers the
+    // installment, this month is done and the next one falls due next month;
+    // without that, a client who already paid would read as overdue.
+    const paidThisMonthCents = money('paidThisMonth')
+    if (installmentFromDay && paidThisMonthCents !== null && nextInstallmentCents !== null && nextInstallmentCents > 0) {
+      if (paidThisMonthCents >= nextInstallmentCents) {
+        nextInstallmentDate = dayInMonth(resolvedReportDate, day, 1)
+      } else if (paidThisMonthCents > 0) {
+        issue('paidThisMonth', 'partial_this_month', 'warning', `Paid ${formatCents(paidThisMonthCents)} of this month's ${formatCents(nextInstallmentCents)}. A reminder for this month would say the payment was not received: check it before approving.`)
+      }
+    }
     const lastPaymentDate = date('lastPaymentDate')
     const sourceStatus = text(row, 'invoiceStatus')
     const statusHint = statusHintFrom(sourceStatus)
@@ -269,6 +332,7 @@ export function normalizeRows(table, mapping, { reportType, reportDate = null, d
       paymentPlanText: text(row, 'paymentPlan'),
       nextInstallmentDate,
       nextInstallmentCents,
+      installmentFromDay,
       lastPaymentDate,
       currency: cur.currency,
       issues,
@@ -278,8 +342,11 @@ export function normalizeRows(table, mapping, { reportType, reportDate = null, d
 
   flagDuplicates(invoices, 'externalInvoiceId', 'Invoice')
   flagDuplicates(payments, 'externalPaymentId', 'Payment')
+  if (skippedNoteRows) {
+    fileIssues.push({ field: '_row', code: 'note_rows_skipped', severity: 'warning', message: `${skippedNoteRows} ${skippedNoteRows === 1 ? 'row looks' : 'rows look'} like totals, notes or a legend (no invoice ID, and no client ID or amounts) and ${skippedNoteRows === 1 ? 'was' : 'were'} left out.` })
+  }
 
-  return { invoices, payments, issues: fileIssues, reportDate: resolvedReportDate, skippedBlankRows }
+  return { invoices, payments, issues: fileIssues, reportDate: resolvedReportDate, skippedBlankRows, skippedNoteRows }
 }
 
 /**
