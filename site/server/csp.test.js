@@ -23,6 +23,15 @@ test('Google Ads conversion + remarketing endpoints are allowed', () => {
   assert.ok(allows('frame-src', 'https://td.doubleclick.net'), 'frame-src td.doubleclick.net (Google Ads conversion iframe)')
 })
 
+// Website call tracking loads www.gstatic.com/wcm/loader.js, which loads
+// www.gstatic.com/call-tracking/call-tracking_9.js; the number it gets back
+// comes from www.googleadservices.com (above). Refused on the live policy on
+// 2026-12-14, so the forwarding number never replaced the office number.
+test('Google Ads call tracking can load its scripts', () => {
+  assert.ok(allows('script-src-elem', 'https://www.gstatic.com'), 'script-src-elem www.gstatic.com')
+  assert.ok(allows('script-src', 'https://www.gstatic.com'), 'script-src www.gstatic.com')
+})
+
 test('GA4 Google-signals hits are allowed', () => {
   assert.ok(allows('connect-src', 'https://stats.g.doubleclick.net'))
 })
