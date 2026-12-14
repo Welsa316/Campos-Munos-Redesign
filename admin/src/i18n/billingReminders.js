@@ -17,6 +17,7 @@ export const BILLING_REMINDERS = {
     'unnamed_client': 'Unnamed client',
     'owed': '{amount} owed',
     'due_on': 'due {date}',
+    'autopay_tag': 'Autopay',
     'lang.en': 'English',
     'lang.es': 'Español',
 
@@ -119,6 +120,10 @@ export const BILLING_REMINDERS = {
     'rules.days_after': 'days after the due date',
     'rules.staff_task': 'Staff task, no message',
     'rules.template': 'Template: {key}',
+    'rules.autopay': 'Clients on autopay:',
+    'rules.autopay_same': 'Same message',
+    'rules.autopay_template': 'Send {key}',
+    'rules.autopay_skip': 'No message',
     'saved.rule': 'Rule saved.',
     // A rule by what it does now (billingText.ruleLabel); count is its days.
     'rule.followup': { one: 'Follow-up, {count} days overdue', other: 'Follow-up, {count} days overdue' },
@@ -209,6 +214,7 @@ export const BILLING_REMINDERS = {
     'unnamed_client': 'Cliente sin nombre',
     'owed': '{amount} pendiente',
     'due_on': 'vence el {date}',
+    'autopay_tag': 'Pago automático',
     'lang.en': 'Inglés',
     'lang.es': 'Español',
 
@@ -305,6 +311,10 @@ export const BILLING_REMINDERS = {
     'rules.days_after': 'días después del vencimiento',
     'rules.staff_task': 'Tarea del personal, sin mensaje',
     'rules.template': 'Plantilla: {key}',
+    'rules.autopay': 'Clientes con pago automático:',
+    'rules.autopay_same': 'El mismo mensaje',
+    'rules.autopay_template': 'Enviar {key}',
+    'rules.autopay_skip': 'Ningún mensaje',
     'saved.rule': 'Regla guardada.',
     'rule.followup': { one: 'Seguimiento, {count} día de atraso', other: 'Seguimiento, {count} días de atraso' },
     'rule.due_today': 'Vence hoy',

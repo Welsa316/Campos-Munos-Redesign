@@ -23,6 +23,21 @@ export const SECTIONS = {
 
 export const UPDATES = [
   {
+    id: 'autopay-reminders',
+    at: '2026-12-14T20:00:00Z',
+    section: 'billing',
+    any: ['billing.import', 'billing.reminders', 'billing.configure'],
+    title: 'Clients on autopay get the autopay reminder',
+    summary: 'The Payment Plan Report\'s Autopay column is now read. Before a payment is due, a client on autopay is drafted the firm\'s autopay reminder (no payment link) instead of the payment-link one.',
+    points: [
+      'Drafts for clients on autopay are marked "Autopay" in the queue.',
+      'Rules & templates has a "Clients on autopay" choice on each WhatsApp rule: the same message, another message, or no message.',
+      'Overdue reminders still go to everyone who has not paid, as in the firm\'s instructions.',
+      'If a newer report changes a client\'s autopay, a draft with the wrong message is cancelled instead of sent.',
+      'The autopay reminder sends only once it is approved in WhatsApp Manager and ticked "Approved by Meta" in the portal.',
+    ],
+  },
+  {
     id: 'whatsapp-english-reminders-send',
     at: '2026-12-14T17:17:00Z',
     section: 'billing',

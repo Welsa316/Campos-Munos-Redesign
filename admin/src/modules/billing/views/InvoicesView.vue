@@ -270,6 +270,7 @@ const detailFields = computed(() => {
     { label: t('detail.invoice_date'), value: shortDate(d.invoiceDate) },
     { label: t('detail.due_date'), value: shortDate(d.dueDate) },
     { label: t('detail.payment_plan'), value: d.paymentPlanText || '—' },
+    { label: t('detail.autopay'), value: d.autopay == null ? '—' : t(d.autopay ? 'detail.yes' : 'detail.no') },
     { label: t('detail.next_installment'), value: d.nextInstallmentDate ? `${shortDate(d.nextInstallmentDate)} · ${money(d.nextInstallmentCents)}` : '—' },
     { label: t('detail.last_payment'), value: shortDate(d.lastPaymentDate) },
     { label: t('detail.report_date'), value: shortDate(d.lastReportDate) },
