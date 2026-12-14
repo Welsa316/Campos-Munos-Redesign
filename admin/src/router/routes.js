@@ -1,8 +1,7 @@
 // Route table for the staff portal, grouped by module.
 //
 // Each module owns a path prefix and a lazy chunk (meta.module names it), so a
-// new section — the billing importer, monday.com sync and WhatsApp reminder
-// queue in docs/billing-automation-plan.md — is a block of routes under its own
+// new section — the billing importer and WhatsApp reminder queue in docs/billing-automation-plan.md — is a block of routes under its own
 // prefix (e.g. /billing/*) plus a folder under src/modules/, without touching
 // the inbox. See docs/architecture-split.md, "Adding a portal module".
 //
@@ -38,7 +37,7 @@ export const routes = [
   { path: '/whatsapp/:id(\\d+)?', name: 'WhatsApp',
     redirect: (to) => ({ name: 'Inbox', query: to.params.id ? { wa: String(to.params.id) } : {} }) },
 
-  // Billing module: eImmigration imports, invoices, matching, monday.com sync.
+  // Billing module: eImmigration imports, invoices, reminders.
   { path: '/billing', component: () => import('../modules/billing/BillingLayout.vue'),
     meta: { requiresAuth: true, module: 'billing' },
     // Each tab names the capability it needs (server/auth/capabilities.js).
@@ -47,10 +46,12 @@ export const routes = [
       { path: 'invoices', name: 'BillingInvoices', meta: { capability: 'billing.status' }, component: () => import('../modules/billing/views/InvoicesView.vue') },
       { path: 'imports', name: 'BillingImports', meta: { capability: 'billing.view' }, component: () => import('../modules/billing/views/ImportsView.vue') },
       { path: 'imports/:id(\\d+)', name: 'BillingImportDetail', meta: { capability: 'billing.view' }, component: () => import('../modules/billing/views/ImportDetailView.vue') },
-      { path: 'matching', name: 'BillingMatching', meta: { capability: 'billing.reconcile' }, component: () => import('../modules/billing/views/MatchingView.vue') },
       { path: 'reminders', name: 'BillingReminders', meta: { capability: 'billing.view' }, component: () => import('../modules/billing/views/RemindersView.vue') },
       { path: 'contacts', name: 'BillingContacts', meta: { capability: 'whatsapp.contacts' }, component: () => import('../modules/billing/views/ContactsView.vue') },
-      { path: 'monday', name: 'BillingMonday', meta: { capability: 'billing.view' }, component: () => import('../modules/billing/views/MondayView.vue') },
+      // monday.com was removed (the eImmigration report is the only source):
+      // old bookmarks to its pages land on the overview.
+      { path: 'matching', redirect: { name: 'BillingOverview' } },
+      { path: 'monday', redirect: { name: 'BillingOverview' } },
       { path: 'integrations', name: 'BillingSettings', meta: { capability: 'integrations.view' }, component: () => import('../modules/billing/views/IntegrationStatusView.vue') },
     ] },
 

@@ -88,16 +88,6 @@
               <p v-if="data.lastImport" class="text-gray-500">{{ t('overview.report_dated', { date: shortDate(data.lastImport.report_date) }) }}</p>
               <p v-else class="text-gray-500 mt-1">{{ t('overview.none_yet') }}</p>
             </div>
-            <div>
-              <p class="text-[10px] uppercase tracking-[0.1em] text-gray-500 font-semibold">{{ t('overview.last_sync') }}</p>
-              <p v-if="data.lastSync" class="text-gray-800 mt-1">
-                {{ shortDate(data.lastSync.applied_at) }} ·
-                <span v-if="data.lastSync.provider_mode === 'mock'" class="font-semibold text-violet-700">{{ t('overview.simulated_board') }}</span>
-                <span v-else-if="data.lastSync.dry_run" class="font-semibold text-amber-700">{{ t('overview.dry_run') }}</span>
-                <span v-else>{{ t('overview.items_updated', { count: data.lastSync.stats?.written ?? 0 }) }}</span>
-              </p>
-              <p v-else class="text-gray-500 mt-1">{{ t('overview.never_synced') }}</p>
-            </div>
           </section>
         </div>
       </div>
@@ -113,7 +103,6 @@ import { money as moneyIn, shortDate as dateIn } from '../format.js'
 import { useT } from '../../../i18n/translator.js'
 import { BILLING } from '../../../i18n/billing.js'
 
-const emit = defineEmits(['counts'])
 const api = useBillingApi()
 const data = ref(null)
 const loading = ref(true)
@@ -135,7 +124,6 @@ const attention = computed(() => {
   return [
     { label: 'attention.overdue', count: a.overdue || 0, tone: 'bg-brand-red/10 text-brand-red', to: { name: 'BillingInvoices', query: { status: 'overdue' } } },
     { label: 'attention.needs_review', count: a.needs_review || 0, tone: 'bg-violet-100 text-violet-800', to: { name: 'BillingInvoices', query: { status: 'needs_review' } } },
-    { label: 'attention.unmatched', count: a.unmatchedClients || 0, tone: 'bg-amber-100 text-amber-800', to: { name: 'BillingMatching' } },
     { label: 'attention.absent', count: a.absent || 0, tone: 'bg-gray-200 text-gray-700', to: { name: 'BillingInvoices', query: { absent: 'true' } } },
   ]
 })
@@ -145,7 +133,6 @@ async function load() {
   error.value = ''
   try {
     data.value = await api.overview()
-    emit('counts', { unmatched: data.value.attention?.unmatchedClients || 0 })
   } catch (err) {
     error.value = err.message === 'Your account cannot perform this action' ? err.message : t('overview.load_error', { message: err.message })
   } finally {

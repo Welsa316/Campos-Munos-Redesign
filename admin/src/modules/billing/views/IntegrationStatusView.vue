@@ -14,10 +14,6 @@
           </span>
         </div>
         <p class="text-xs font-ui text-gray-600 mt-2 leading-relaxed">{{ card.detail }}</p>
-        <p v-if="card.key === 'monday' && card.state !== 'mock'" class="text-[11px] font-ui mt-2" :class="card.writesEnabled ? 'text-brand-red' : 'text-gray-500'">
-          {{ t('int.writes', { state: t(card.writesEnabled ? 'int.writes_on' : 'int.writes_off') }) }}
-        </p>
-        <router-link v-if="card.key === 'monday'" :to="{ name: 'BillingMonday' }" class="inline-block mt-3 text-xs font-ui font-semibold text-brand-navy underline">{{ t('int.board_settings') }}</router-link>
         <router-link v-if="card.key === 'ringcentral' && card.canManage" :to="{ name: 'Integrations' }" class="inline-block mt-3 text-xs font-ui font-semibold text-brand-navy underline">{{ t(card.state === 'connected' ? 'int.manage' : 'int.connect_rc') }}</router-link>
         <p v-else-if="card.key === 'ringcentral' && card.state !== 'connected'" class="text-[11px] font-ui text-gray-500 mt-2">{{ t('int.admin_connects') }}</p>
         <router-link v-if="card.key === 'eimmigration_import'" :to="{ name: 'BillingImports' }" class="inline-block mt-3 text-xs font-ui font-semibold text-brand-navy underline">{{ t('import_report') }}</router-link>

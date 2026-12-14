@@ -32,7 +32,6 @@
             <p class="text-sm font-medium text-gray-900">{{ c.display_name || t('unnamed_client') }}</p>
             <p class="text-gray-500">{{ c.eimmigration_client_id }}<template v-if="c.owed != null"> · {{ t('owed', { amount: money(c.owed) }) }}</template></p>
             <p class="mt-1 font-semibold" :class="consent(c).tone">{{ consent(c).label }}</p>
-            <p v-if="!c.linked" class="text-amber-700">{{ t('contacts.not_linked') }}</p>
             <p v-if="c.shared_with" class="text-amber-700">{{ t('contacts.shared', { others: t('contacts.other_clients', { count: num(c.shared_with, lang) }) }) }}</p>
             <p v-if="c.phone_e164" class="text-gray-500">{{ t('contacts.saved_as', { phone: c.phone_e164 }) }}{{ c.phone_source === 'import' ? t('contacts.from_report') : '' }}</p>
           </div>

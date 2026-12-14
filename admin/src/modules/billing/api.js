@@ -3,7 +3,7 @@
 import { useApi, rawFetch, goToLogin } from '../../composables/useApi.js'
 
 export function useBillingApi() {
-  const { get, post, del, put } = useApi()
+  const { get, post } = useApi()
   return {
     overview: () => get('/api/billing/overview'),
     invoices: (params = {}) => get(`/api/billing/invoices?${new URLSearchParams(params)}`),
@@ -13,17 +13,6 @@ export function useBillingApi() {
     preview: (id, body) => post(`/api/billing/imports/${id}/preview`, body),
     approve: (id) => post(`/api/billing/imports/${id}/approve`, {}),
     cancel: (id) => post(`/api/billing/imports/${id}/cancel`, {}),
-    matching: () => get('/api/billing/matching'),
-    link: (clientId, mondayItemId) => post(`/api/billing/matching/${clientId}`, { mondayItemId }),
-    unlink: (clientId, itemId) => del(`/api/billing/matching/${clientId}/${encodeURIComponent(itemId)}`),
-    monday: () => get('/api/billing/monday'),
-    mondayCheck: () => post('/api/billing/monday/check', {}),
-    mondayBoards: () => get('/api/billing/monday/boards'),
-    mondayColumns: (boardId) => get(`/api/billing/monday/boards/${encodeURIComponent(boardId)}/columns`),
-    saveMondayConfig: (cfg) => put('/api/billing/monday/config', cfg),
-    syncPreview: () => post('/api/billing/monday/sync/preview', {}),
-    syncApply: (jobId) => post(`/api/billing/monday/sync/${jobId}/apply`, {}),
-    syncJob: (jobId) => get(`/api/billing/monday/sync/${jobId}`),
     integrations: () => get('/api/billing/integrations'),
   }
 }
