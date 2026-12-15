@@ -418,6 +418,35 @@ test('reminder flow, end to end, with simulated WhatsApp', { skip: SKIP }, async
     assert.equal(r.json.code, 'not_retryable')
   })
 
+  await t.test('reminders waiting on Meta\'s approval do not crowd a send out', async () => {
+    // A month of autopay reminders, approved first, waiting for Meta to
+    // approve their template; then one whose template Meta approved. Each
+    // send has twenty places: the waiting ones must not take them.
+    const { dispatch } = await import('./reminderService.js')
+    const waiting = []
+    for (let i = 0; i < 21; i++) {
+      const id = await seedApproved({ rule: `wait_${i}`, clientEim: 'EIM-C-0004', invoice: 'INV-1004', dueDate: '2026-08-01', phone: '15045550144', approvedAt: "NOW() - INTERVAL '1 hour'" })
+      await db.query("UPDATE billing_reminders SET template_key = 'payment_autopay_reminder' WHERE id = $1", [id])
+      waiting.push(id)
+    }
+    const ready = await seedApproved({ rule: 'ready_1', clientEim: 'EIM-C-0004', invoice: 'INV-1004', dueDate: '2026-08-01', phone: '15045550144' })
+    await db.query("UPDATE billing_message_templates SET meta_approved = (key = 'payment_overdue')")
+    const sent = []
+    const meta = { mode: 'meta', describe: () => ({}), async sendTemplate(req) { sent.push(req.templateName); return { ok: true, providerMessageId: `wamid.META.${sent.length}` } } }
+    try {
+      const r = await dispatch(db, meta, { now: CLOCK(), env: { WHATSAPP_SENDING_ENABLED: 'true' } })
+      assert.equal(r.sent, 1, 'the reminder Meta can deliver goes out on the first click')
+      assert.equal(r.templateNotApproved, 21, 'the waiting ones are still counted')
+      assert.deepEqual(sent, ['payment_overdue'], 'nothing is sent with a template Meta has not approved')
+      assert.equal((await db.query('SELECT state FROM billing_reminders WHERE id = $1', [ready])).rows[0].state, 'sent')
+      const left = (await db.query("SELECT count(*) AS n FROM billing_reminders WHERE id = ANY($1) AND state = 'approved'", [waiting])).rows[0].n
+      assert.equal(Number(left), 21, 'the waiting ones stay approved, ready for when Meta approves')
+    } finally {
+      await db.query('UPDATE billing_message_templates SET meta_approved = FALSE')
+      await db.query("UPDATE billing_reminders SET state = 'cancelled' WHERE id = ANY($1)", [waiting])
+    }
+  })
+
   await t.test('a payment confirmed while a batch is being sent stops the later message', async () => {
     const a = await seedApproved({ rule: 'batch_a', clientEim: 'EIM-C-0004', invoice: 'INV-1004', dueDate: '2026-08-01', phone: '15045550144', approvedAt: "NOW() - INTERVAL '2 minutes'" })
     const b = await seedApproved({ rule: 'batch_b', clientEim: 'EIM-C-0004', invoice: 'INV-1004', dueDate: '2026-08-01', phone: '15045550144', approvedAt: "NOW() - INTERVAL '1 minute'" })
