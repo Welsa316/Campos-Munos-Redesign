@@ -541,17 +541,30 @@ export async function dispatch(db, provider, { now = new Date(), env = process.e
   // a correction to it reaches drafts made before it.
   const codeOf = (key, lang) => templateRows.find((t) => t.key === key)?.languages?.[lang]?.code
 
+  // Meta delivers only templates it approved. A reminder whose template is
+  // not ticked yet is left where it is, not picked up and put back: picked
+  // up, it would hold one of this send's places, and enough of them waiting
+  // (a whole month of autopay reminders) left room for two real sends a click.
+  const waitingOnMeta = provider.mode === 'meta'
   const claimed = (await db.query(
     `UPDATE billing_reminders SET state = 'queued', queued_at = NOW(), updated_at = NOW()
       WHERE id IN (SELECT id FROM billing_reminders WHERE state = 'approved' AND action = 'whatsapp'
+                     AND (NOT $2 OR template_key = ANY($3::text[]))
                    ORDER BY approved_at LIMIT $1 FOR UPDATE SKIP LOCKED)
       RETURNING *`,
-    [DISPATCH_BATCH]
+    [DISPATCH_BATCH, waitingOnMeta, [...approvedTemplates]]
   )).rows
   // RETURNING has no order: send oldest approval first, as promised.
   claimed.sort((x, y) => new Date(x.approved_at) - new Date(y.approved_at) || Number(x.id) - Number(y.id))
 
   const result = { sent: 0, failed: 0, unknown: 0, cancelled: 0, waiting: 0, templateNotApproved: 0, nextOpenAt: null }
+  if (waitingOnMeta) {
+    result.templateNotApproved = Number((await db.query(
+      `SELECT count(*) AS n FROM billing_reminders
+        WHERE state = 'approved' AND action = 'whatsapp' AND NOT (template_key = ANY($1::text[]))`,
+      [[...approvedTemplates]]
+    )).rows[0].n)
+  }
   const release = (id) => db.query("UPDATE billing_reminders SET state = 'approved', updated_at = NOW() WHERE id = $1 AND state = 'queued'", [id])
   const guarded = (sql, params) => db.query(sql, params) // every reminder UPDATE below carries AND state = 'queued'
 
@@ -591,7 +604,6 @@ export async function dispatch(db, provider, { now = new Date(), env = process.e
     if (provider.mode === 'meta' && !approvedTemplates.has(r.template_key)) {
       // Meta only delivers templates it approved; the portal must say so first.
       await release(r.id)
-      result.templateNotApproved++
       continue
     }
 

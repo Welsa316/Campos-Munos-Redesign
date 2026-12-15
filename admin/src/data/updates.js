@@ -23,6 +23,17 @@ export const SECTIONS = {
 
 export const UPDATES = [
   {
+    id: 'reminders-send-skips-waiting',
+    at: '2026-12-15T17:14:00Z',
+    section: 'billing',
+    any: ['billing.reminders'],
+    title: '"Send approved now" sends everything that is ready',
+    summary: 'Approved reminders whose message Meta has not approved yet no longer hold up the others. Before, they took up places in each send, so a click could send as few as two reminders.',
+    points: [
+      'Reminders waiting for Meta stay under Approved and go out once their message is ticked "Approved by Meta".',
+    ],
+  },
+  {
     id: 'reminders-status-templates',
     at: '2026-12-15T16:12:00Z',
     section: 'billing',
