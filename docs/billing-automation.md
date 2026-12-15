@@ -78,6 +78,15 @@ decision is the firm's, and it must be made before anything below.
    - `WHATSAPP_PROVIDER=meta`
    - `WHATSAPP_ACCESS_TOKEN=<system user token>`
    - `WHATSAPP_PHONE_NUMBER_ID=<id>`
+   - `WHATSAPP_REMINDERS_PHONE_NUMBER_ID=<id>` only if payment reminders
+     should go out from a different number. It must be another number in
+     the **same** WhatsApp Business Account (so the approved templates,
+     the token and the webhook all carry over). Unset, reminders use
+     `WHATSAPP_PHONE_NUMBER_ID`. Inbox replies always go out from the
+     number the client last wrote to, because the 24-hour reply window
+     belongs to that number. A new number can start at a lower daily
+     sending limit; check it in WhatsApp Manager before switching on every
+     rule.
    - `WHATSAPP_BUSINESS_ACCOUNT_ID=<id>`
    - `WHATSAPP_GRAPH_API_VERSION` only if the pinned default (`v26.0`) is retired
    - leave `WHATSAPP_SENDING_ENABLED` unset for now (it gates simulated

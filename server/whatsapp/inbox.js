@@ -233,6 +233,21 @@ export async function replyBlocker(db, waId, { env = process.env, now = new Date
   return null
 }
 
+/**
+ * The firm number the client last wrote to. A reply goes out from it: the
+ * 24-hour window that allows free text is open on that number only, and the
+ * client sees the answer in the chat they wrote in. Null when unknown; the
+ * provider then uses its default number.
+ */
+export async function replyNumber(db, waId) {
+  return (await db.query(
+    `SELECT e.phone_number_id FROM whatsapp_events e
+      WHERE e.kind = 'message' AND e.from_wa_id = $1 AND e.phone_number_id IS NOT NULL
+      ORDER BY ${AT_SQL} DESC LIMIT 1`,
+    [waId]
+  )).rows[0]?.phone_number_id ?? null
+}
+
 const STATUS_RANK = { sent: 1, delivered: 2, read: 3 }
 // A message's key as getConversation returns it: in-12, out-3, rem-7.
 const MESSAGE_KEY_RE = /^(in|out|rem)-([1-9]\d{0,17})$/
@@ -368,6 +383,7 @@ export async function sendReply(db, provider, { conversationId, body, clientKey,
 
   const blocker = await replyBlocker(db, c.wa_id, { env, now })
   if (blocker) throw new InboxError(blocker.message, 409, blocker.code)
+  const from = await replyNumber(db, c.wa_id)
 
   // The file must be one this person attached and nobody has sent yet.
   const file = withFile
@@ -408,12 +424,12 @@ export async function sendReply(db, provider, { conversationId, body, clientKey,
       // Two steps at Meta: hand over the file, then send the message that
       // names it. Nothing reaches the client in the first, so a failure
       // there is a plain "not sent".
-      const up = await provider.uploadMedia({ bytes: file.bytes, mimeType: file.mime_type, filename: file.filename })
+      const up = await provider.uploadMedia({ bytes: file.bytes, mimeType: file.mime_type, filename: file.filename, from })
       res = up.ok
-        ? await provider.sendMedia({ to: c.wa_id, kind: file.kind, mediaId: up.mediaId, caption: text, filename: file.filename, idempotencyKey })
+        ? await provider.sendMedia({ to: c.wa_id, kind: file.kind, mediaId: up.mediaId, caption: text, filename: file.filename, idempotencyKey, from })
         : { ok: false, outcome: 'failed', error: up.error }
     } else {
-      res = await provider.sendText({ to: c.wa_id, body: text, idempotencyKey })
+      res = await provider.sendText({ to: c.wa_id, body: text, idempotencyKey, from })
     }
   } catch (err) {
     log?.error?.({ err: err.message, messageId: Number(inserted.id) }, 'WhatsApp reply send threw')

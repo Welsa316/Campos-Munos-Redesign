@@ -254,3 +254,17 @@ test('invalid recipient or request is refused locally, no network', async () => 
   }
   assert.equal(f.calls.length, 0)
 })
+
+test('a send names the number it goes from; a number the firm does not hold is never used', async () => {
+  const OTHER = '209876543210987'
+  const f = jsonFetch(200, { messages: [{ id: 'wamid.X' }] })
+  const p = make(f, { otherNumberIds: [OTHER] })
+  await p.sendTemplate({ ...REQUEST, from: OTHER })
+  await p.sendText({ to: TO, body: 'Hola', idempotencyKey: 'k1', from: OTHER })
+  await p.sendMedia({ to: TO, kind: 'image', mediaId: '987654321', idempotencyKey: 'k2', from: OTHER })
+  await p.sendText({ to: TO, body: 'Hola', idempotencyKey: 'k3', from: '999999999999' })
+  await p.sendText({ to: TO, body: 'Hola', idempotencyKey: 'k4' })
+  assert.deepEqual(f.calls.map((c) => c.url.split('/')[4]), [OTHER, OTHER, OTHER, PHONE_ID, PHONE_ID])
+  assert.deepEqual(p.describe().otherPhoneNumberIds, [OTHER])
+  assert.throws(() => make(f, { otherNumberIds: ['12-34'] }), /digits only/)
+})

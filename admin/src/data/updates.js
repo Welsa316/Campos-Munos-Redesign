@@ -23,6 +23,19 @@ export const SECTIONS = {
 
 export const UPDATES = [
   {
+    id: 'reminders-own-number',
+    at: '2026-12-15T01:01:00Z',
+    section: 'whatsapp',
+    any: ['whatsapp.view', 'billing.reminders', 'billing.configure'],
+    title: 'Payment reminders can come from a different WhatsApp number',
+    summary: 'Reminders can go out from a second firm number, while the Inbox keeps working with both.',
+    points: [
+      'An administrator chooses the reminders number. Until then, everything goes out from the usual number.',
+      'When you reply in the Inbox, the reply goes out from the number the client last wrote to, so it lands in the chat they are using.',
+      'Photos and documents clients send to either number show in the Inbox as before.',
+    ],
+  },
+  {
     id: 'reminders-both-languages',
     at: '2026-12-14T18:59:00Z',
     section: 'billing',
