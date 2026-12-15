@@ -516,3 +516,36 @@ test('the autopay template is the firm\'s message 2, with the real date', () => 
   assert.equal(en.languageCode, 'en')
   assert.doesNotMatch(es.preview + en.preview, /enlace de pago|payment link/, 'no payment link for a client whose card is charged')
 })
+
+// The firm's messages 3, 4 and 6, word for word: Meta approves this exact
+// text, so a drifted word here is a message that no longer matches it.
+test('received, partial and completed are the firm\'s messages 3, 4 and 6, with no blanks', () => {
+  const RECEIVED_ES = 'Recibimos su pago. ¡Gracias por la oportunidad de asistirle en su caso de inmigración! Hemos enviado una confirmación automática de pago a su correo electrónico desde office@camulaw.com. Si no la recibió, por favor háganoslo saber.'
+  const RECEIVED_EN = 'We have received your payment. Thank you for the opportunity to assist you with your immigration case! We have sent an automatic payment confirmation to your email address from office@camulaw.com. If you did not receive it, please let us know.'
+  const CONTACT_ES = 'Si tiene alguna pregunta sobre su balance o plan de pago, por favor contacte a nuestra oficina al 504-910-6508 durante horario laboral, de lunes a viernes, de 9:30 a.m. a 4:30 p.m.'
+  const CONTACT_EN = 'If you have any questions regarding your balance or payment plan, please contact our office at 504-910-6508 during business hours, Monday through Friday, from 9:30 a.m. to 4:30 p.m.'
+  const es = (...middle) => ['Este es un mensaje automático de Campos Munos Law, LLC.', 'Buenos días,', ...middle, CONTACT_ES, 'Gracias por su confianza,\nEquipo CML'].join('\n\n')
+  const en = (...middle) => ['This is an automated message from Campos Munos Law, LLC.', 'Good day,', ...middle, CONTACT_EN, 'Thank you for your trust,\nCML Team'].join('\n\n')
+  const expected = {
+    payment_received: { es: es(RECEIVED_ES), en: en(RECEIVED_EN) },
+    payment_partial: {
+      es: es(RECEIVED_ES, 'Sin embargo, el pago que recibimos no cubre el monto completo de su pago mensual. Hemos enviado su enlace de pago a su correo electrónico. Le pedimos amablemente que complete el resto de su pago lo antes posible.'),
+      en: en(RECEIVED_EN, 'However, the payment we received does not cover your full monthly payment amount. We have sent your payment link to your email address. We kindly ask that you complete the rest of your payment as soon as possible.'),
+    },
+    payment_plan_completed: {
+      es: es(RECEIVED_ES, '¡Felicitaciones! Su plan de pagos para esta factura ya ha sido completamente pagado y no queda ningún saldo en este caso; sin embargo, tenga en cuenta que podría tener otro saldo pendiente si tiene otros casos activos con nuestra firma.'),
+      en: en(RECEIVED_EN, 'Congratulations — your payment plan for this invoice is now fully paid off, and there is no remaining balance on this case, though please note you may still have a separate balance if you have other active cases with our firm.'),
+    },
+  }
+  for (const [key, langs] of Object.entries(expected)) {
+    const t = DEFAULT_TEMPLATES.find((x) => x.key === key)
+    assert.ok(t, `${key} is a template`)
+    assert.equal(t.metaName, key, 'the name to approve in WhatsApp Manager')
+    for (const [lang, text] of Object.entries(langs)) {
+      const r = renderMessage(t, lang, {})
+      assert.equal(r.preview, text, `${key} ${lang}`)
+      assert.deepEqual(r.bodyParams, [], `${key} ${lang} sends no values`)
+      assert.equal(r.languageCode, lang)
+    }
+  }
+})
