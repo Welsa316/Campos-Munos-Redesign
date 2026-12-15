@@ -24,7 +24,7 @@ export const SECTIONS = {
 export const UPDATES = [
   {
     id: 'reminders-status-templates',
-    at: '2026-12-15T15:49:00Z',
+    at: '2026-12-15T16:12:00Z',
     section: 'billing',
     any: ['billing.configure'],
     title: 'Three more of the firm\'s payment messages',
