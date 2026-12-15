@@ -24,7 +24,7 @@ export const SECTIONS = {
 export const UPDATES = [
   {
     id: 'reminders-own-number',
-    at: '2026-12-15T00:53:00Z',
+    at: '2026-12-15T01:01:00Z',
     section: 'whatsapp',
     any: ['whatsapp.view', 'billing.reminders', 'billing.configure'],
     title: 'Payment reminders can come from a different WhatsApp number',
