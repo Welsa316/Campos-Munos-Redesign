@@ -40,6 +40,21 @@
           {{ t('approve_selected', { count: selected.size || '' }) }}
         </button>
       </header>
+      <!-- Start over: a cancelled reminder blocks its payment and stage for
+           good, so clearing the ones nobody received lets them be drafted
+           again. Only people who change the reminder setup see it. -->
+      <header v-if="canConfigure && view === 'cancelled' && clearable > 0" class="px-5 py-3 border-b border-gray-100 space-y-3">
+        <div class="flex flex-wrap items-center gap-3">
+          <p class="text-xs font-ui text-gray-700 flex-1 min-w-[16rem] leading-relaxed">{{ t('startover.note', { count: clearable }) }}</p>
+          <button @click="confirmingStartOver = true" :disabled="Boolean(busy)" :aria-expanded="confirmingStartOver"
+            class="min-h-11 sm:min-h-0 px-3 py-2 rounded-lg text-xs font-ui font-semibold text-brand-navy ring-1 ring-brand-navy/30 hover:bg-brand-surface disabled:opacity-50">
+            <FaIcon v-if="busy === 'startover'" name="spinner" spin class="mr-1" />{{ t('startover.action') }}
+          </button>
+        </div>
+        <ConfirmInline v-if="confirmingStartOver" :title="t('startover.title', { count: clearable })" :body="t('startover.body')"
+          :confirm-label="t('startover.confirm')" :cancel-label="t('cancel')" :busy="Boolean(busy)"
+          @confirm="startOver" @cancel="confirmingStartOver = false" />
+      </header>
       <p v-if="loading && !data" class="p-8 text-center text-sm text-gray-500 font-ui">{{ t('loading') }}</p>
       <p v-else-if="!list.length" class="p-8 text-center text-sm text-gray-500 font-ui">{{ t(`empty.${view}`) }}</p>
       <ul v-else class="divide-y divide-gray-100">
@@ -222,7 +237,7 @@ import { can } from '../../../composables/useAuth.js'
 const canAct = can('billing.reminders')
 const canConfigure = can('billing.configure')
 import { money as moneyIn, shortDate as dateIn } from '../format.js'
-import { ruleLabel, sendingHours, evaluateNotice, dispatchNotice, approveNotice, around } from '../billingText.js'
+import { ruleLabel, sendingHours, evaluateNotice, dispatchNotice, approveNotice, startOverNotice, around } from '../billingText.js'
 import { useT } from '../../../i18n/translator.js'
 import { BILLING_REMINDERS } from '../../../i18n/billingReminders.js'
 import FaIcon from '../../../components/FaIcon.vue'
@@ -274,6 +289,9 @@ const error = ref('')
 const loadFailed = ref(false)
 const notice = ref('')
 const selected = ref(new Set())
+// Cancelled reminders nobody received ("Start over" clears them).
+const clearable = ref(0)
+const confirmingStartOver = ref(false)
 
 const isQueue = computed(() => ['drafts', 'approved', 'sent', 'problems', 'cancelled'].includes(view.value))
 const list = computed(() => data.value?.reminders || [])
@@ -301,6 +319,7 @@ async function load() {
   error.value = ''
   try {
     if (view.value === 'responses') responses.value = await get('/api/billing/responses')
+    if (view.value === 'cancelled' && canConfigure) clearable.value = (await get('/api/billing/reminders/clearable')).count
     if (view.value === 'setup' || !config.value) {
       config.value = await get('/api/billing/reminders/config')
       hours.value = { ...config.value.settings }
@@ -321,7 +340,7 @@ async function load() {
     loading.value = false
   }
 }
-function setView(v) { view.value = v; notice.value = ''; load() }
+function setView(v) { view.value = v; notice.value = ''; confirmingStartOver.value = false; load() }
 
 // Queue actions (approve, cancel, send...): the list is read again whether
 // the action worked or not, since a failure can still have changed some rows.
@@ -361,6 +380,11 @@ async function saveSetup(section, fn, { ok, revert, after }) {
 }
 
 const runEvaluate = () => act('evaluate', () => post('/api/billing/reminders/evaluate', {}), (r) => evaluateNotice(r, lang.value))
+// Clears, then drafts again; the new drafts wait under Drafts.
+function startOver() {
+  confirmingStartOver.value = false
+  act('startover', () => post('/api/billing/reminders/clear-cancelled', { confirm: true }), (r) => startOverNotice(r, lang.value))
+}
 const runDispatch = () => act('dispatch', () => post('/api/billing/reminders/dispatch', {}), (r) => dispatchNotice(r, lang.value))
 const approve = (ids) => act('approve', () => post('/api/billing/reminders/approve', { ids }), (r) => approveNotice(r, lang.value))
 const approveSelected = () => approve([...selected.value])
