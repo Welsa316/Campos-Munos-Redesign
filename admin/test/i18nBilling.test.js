@@ -10,7 +10,7 @@ import { BILLING_REMINDERS } from '../src/i18n/billingReminders.js'
 import { money, shortDate } from '../src/modules/billing/format.js'
 import {
   num, around, invoiceHistory, rowChanges, phoneSummary, approveSummary, appliedSummary,
-  ruleLabel, sendingHours, evaluateNotice, dispatchNotice, approveNotice, consentLine,
+  ruleLabel, sendingHours, evaluateNotice, dispatchNotice, approveNotice, startOverNotice, consentLine,
 } from '../src/modules/billing/billingText.js'
 
 const DICTS = { BILLING, BILLING_REMINDERS }
@@ -153,4 +153,11 @@ test('a client\'s consent line', () => {
 test('English values that stand in for stored ones are the stored ones', () => {
   // Shown in English as the server sends them, so English is unchanged.
   for (const k of ['paid', 'partial', 'unpaid', 'overdue', 'void', 'needs_review']) assert.equal(BILLING.en[`value.${k}`], k)
+})
+
+test('what "Start over" did: cleared, then drafted, singular and plural in both languages', () => {
+  assert.equal(startOverNotice({ cleared: 16, created: 16 }), '16 cancelled reminders cleared. 16 new drafts.')
+  assert.equal(startOverNotice({ cleared: 1, created: 1 }, 'es'), 'Se borró 1 recordatorio cancelado. 1 borrador nuevo.')
+  assert.equal(startOverNotice({ cleared: 2, created: 0, suppressed: [{ label: 'No consent', count: 2 }] }, 'es'),
+    'Se borraron 2 recordatorios cancelados. 0 borradores nuevos. No se crearon: 2 × no consent.')
 })

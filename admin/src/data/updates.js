@@ -23,6 +23,19 @@ export const SECTIONS = {
 
 export const UPDATES = [
   {
+    id: 'reminders-start-over',
+    at: '2026-12-15T02:04:00Z',
+    section: 'billing',
+    any: ['billing.configure'],
+    title: 'Start over on cancelled payment reminders',
+    summary: 'Under Billing → Reminders → Cancelled, "Start over" clears cancelled reminders that never reached a client and drafts them again.',
+    points: [
+      'Before this, a cancelled reminder blocked that payment and stage for good, so it could never be drafted again.',
+      'Reminders that were sent, or might have been, are kept. The activity log records what was cleared.',
+      'The new drafts wait under Awaiting approval as usual. Nothing is sent until someone approves it.',
+    ],
+  },
+  {
     id: 'reminders-own-number',
     at: '2026-12-15T01:01:00Z',
     section: 'whatsapp',

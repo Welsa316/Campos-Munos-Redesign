@@ -131,6 +131,11 @@ export function evaluateNotice(r, lang = 'en') {
   return `${tr(lang, 'notice.created', { count: num(r.created, lang) })}${why ? tr(lang, 'notice.not_created', { why }) : ''}`
 }
 
+/** After "Start over": what was cleared, then what the check drafted. */
+export function startOverNotice(r, lang = 'en') {
+  return `${tr(lang, 'notice.cleared', { count: num(r.cleared, lang) })} ${evaluateNotice(r, lang)}`
+}
+
 /** After "Send approved now". */
 export function dispatchNotice(r, lang = 'en') {
   if (r.skipped === 'sending_disabled') return tr(lang, 'notice.sending_disabled')

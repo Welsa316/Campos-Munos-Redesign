@@ -757,3 +757,71 @@ test('both languages: every client gets the Spanish message, then the English on
     await setBoth(false)
   })
 })
+
+test('start over: cancelled reminders nobody received are cleared and drafted again', { skip: SKIP }, async (t) => {
+  const HEAD = 'Client Name,Client ID,Phone,Attorney,Case Name,Case #,Invoice #,Balance Remaining,Monthly Payment,Paid This Month,Payment Due Date,Autopay,Status'
+  const INVOICES = ['SO-INV-1', 'SO-INV-2', 'SO-INV-3', 'SO-INV-4']
+  const report = [HEAD, ...INVOICES.map((inv, i) => `Cliente ${i + 1},SO-${i + 1},,Juan,Prueba,2026-${i + 10},${inv},1500,500,0,20th,No,Pending`)].join('\n') + '\n'
+  const stateOf = async () => Object.fromEntries((await db.query(
+    `SELECT i.external_invoice_id AS inv, string_agg(r.state, ',' ORDER BY r.id) AS states FROM billing_reminders r JOIN billing_invoices i ON i.id = r.invoice_id
+      WHERE i.external_invoice_id LIKE 'SO-INV-%' AND r.rule_key = 'due_in_3' GROUP BY 1`)).rows.map((r) => [r.inv, r.states]))
+  const reminderOf = async (inv) => Number((await db.query(
+    `SELECT r.id FROM billing_reminders r JOIN billing_invoices i ON i.id = r.invoice_id WHERE i.external_invoice_id = $1 ORDER BY r.id DESC LIMIT 1`, [inv])).rows[0].id)
+  const attempt = (reminderId, status) => db.query(
+    `INSERT INTO billing_messages (reminder_id, provider_mode, simulated, to_phone, template_name, language_code, body_params, idempotency_key, status)
+     VALUES ($1, 'meta', FALSE, '15045550400', 'payment_due_soon', 'es', '[]', $2, $3)`, [reminderId, `so-${reminderId}-${status}`, status])
+  nowIso = '2026-12-17T16:00:00Z' // Thursday 10:00 Central, three days before the 20th
+
+  await t.test('setup: four drafts, all cancelled by staff; some had send attempts', async () => {
+    await db.query("UPDATE billing_reminders SET state = 'sent', sent_at = NOW() WHERE state <> 'sent'") // only this test's reminders are cancelled
+    await importCsv(report, '2026-12-17')
+    for (let i = 1; i <= 4; i++) {
+      const id = await clientId(`SO-${i}`)
+      assert.equal((await call('PUT', `/api/billing/contacts/${id}`, { body: { phone: `+1 504 555 04${10 + i}`, language: 'es' } })).status, 200)
+      assert.equal((await call('POST', `/api/billing/contacts/${id}/opt-in`, { body: { source: 'intake form' } })).status, 200)
+    }
+    assert.equal((await enable('due_in_3', 3)).status, 200)
+    assert.equal((await call('POST', '/api/billing/reminders/evaluate')).json.created, 4)
+    for (const inv of INVOICES) assert.equal((await call('POST', `/api/billing/reminders/${await reminderOf(inv)}/cancel`)).status, 200)
+    await attempt(await reminderOf('SO-INV-2'), 'failed') // definitely never arrived
+    await attempt(await reminderOf('SO-INV-3'), 'unknown') // might have arrived
+    await attempt(await reminderOf('SO-INV-4'), 'sent') // Meta accepted it
+  })
+
+  await t.test('while cancelled, the same payment and stage are never drafted again', async () => {
+    assert.equal((await call('POST', '/api/billing/reminders/evaluate')).json.created, 0)
+    assert.deepEqual(await stateOf(), { 'SO-INV-1': 'cancelled', 'SO-INV-2': 'cancelled', 'SO-INV-3': 'cancelled', 'SO-INV-4': 'cancelled' })
+  })
+
+  await t.test('only people who change the reminder setup can start over, and only when they confirm', async () => {
+    // A billing paralegal works the reminders but does not change their setup.
+    const u = (await db.query(
+      "INSERT INTO admin_users (email, password_hash, role) VALUES ('paralegal@example.test', 'x', 'billing_paralegal') RETURNING id, token_version")).rows[0]
+    const paralegal = `token=${jwt.sign({ id: u.id, email: 'x', tv: u.token_version }, process.env.JWT_SECRET)}`
+    assert.equal((await call('POST', '/api/billing/reminders/evaluate', { cookie: paralegal })).status, 200, 'can work the reminders')
+    for (const cookie of [staffCookie, paralegal]) {
+      assert.equal((await call('GET', '/api/billing/reminders/clearable', { cookie })).status, 403)
+      assert.equal((await call('POST', '/api/billing/reminders/clear-cancelled', { cookie, body: { confirm: true } })).status, 403)
+    }
+    assert.equal((await call('POST', '/api/billing/reminders/clear-cancelled', { body: {} })).status, 400)
+    assert.equal((await call('GET', '/api/billing/reminders/clearable')).json.count, 2, 'the two that never reached anyone')
+  })
+
+  await t.test('start over clears what nobody received and drafts it again; what may have arrived stays', async () => {
+    const failedId = await reminderOf('SO-INV-2')
+    const r = await call('POST', '/api/billing/reminders/clear-cancelled', { body: { confirm: true } })
+    assert.equal(r.status, 200, r.text)
+    assert.deepEqual({ cleared: r.json.cleared, created: r.json.created }, { cleared: 2, created: 2 })
+    assert.deepEqual(await stateOf(), { 'SO-INV-1': 'draft', 'SO-INV-2': 'draft', 'SO-INV-3': 'cancelled', 'SO-INV-4': 'cancelled' })
+    // The failed attempt is kept as history, no longer tied to a reminder.
+    assert.equal((await db.query("SELECT reminder_id FROM billing_messages WHERE idempotency_key = $1", [`so-${failedId}-failed`])).rows[0].reminder_id, null)
+    assert.equal((await call('GET', '/api/billing/reminders/clearable')).json.count, 0)
+  })
+
+  await t.test('the activity log records what was cleared, without names or numbers', async () => {
+    const row = (await db.query("SELECT details FROM billing_audit_events WHERE action = 'reminders.cleared_cancelled' ORDER BY id DESC LIMIT 1")).rows[0]
+    assert.equal(row.details.cleared, 2)
+    assert.deepEqual(row.details.reminders.map((x) => x.rule).sort(), ['due_in_3', 'due_in_3'])
+    assert.ok(!/Cliente|504555|15045/.test(JSON.stringify(row.details)))
+  })
+})
