@@ -416,6 +416,24 @@ test('reminder flow, end to end, with simulated WhatsApp', { skip: SKIP }, async
     const r = await call('POST', `/api/billing/reminders/${id}/retry`)
     assert.equal(r.status, 409)
     assert.equal(r.json.code, 'not_retryable')
+
+    // Once the cause is fixed outside the portal (the template approved, the
+    // sending number changed), someone who changes the reminder setup can
+    // say so and retry. Someone who only works the reminders cannot.
+    const u = (await db.query(
+      "INSERT INTO admin_users (email, password_hash, role) VALUES ('paralegal-retry@example.test', 'x', 'billing_paralegal') RETURNING id, token_version")).rows[0]
+    const paralegal = `token=${jwt.sign({ id: u.id, email: 'x', tv: u.token_version }, process.env.JWT_SECRET)}`
+    assert.equal((await call('POST', `/api/billing/reminders/${id}/retry`, { cookie: paralegal, body: { afterFix: true } })).status, 403)
+    assert.equal((await call('POST', `/api/billing/reminders/${id}/retry`, { body: { afterFix: 'yes' } })).json.code, 'not_retryable', 'only a real true counts')
+    const state = async () => (await db.query('SELECT state FROM billing_reminders WHERE id = $1', [id])).rows[0].state
+    assert.equal(await state(), 'failed')
+
+    const ok = await call('POST', `/api/billing/reminders/${id}/retry`, { body: { afterFix: true } })
+    assert.equal(ok.status, 200, ok.text)
+    assert.equal(await state(), 'approved', 'back in the queue for the next send')
+    const logged = (await db.query("SELECT details FROM billing_audit_events WHERE action = 'reminders.retried' AND entity_id = $1", [String(id)])).rows
+    assert.deepEqual(logged.map((l) => l.details), [{ afterFix: true }], 'the activity log says it was retried after a fix')
+    await db.query("UPDATE billing_reminders SET state = 'cancelled' WHERE id = $1", [id])
   })
 
   await t.test('reminders waiting on Meta\'s approval do not crowd a send out', async () => {
