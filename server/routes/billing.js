@@ -334,7 +334,11 @@ export function createBillingRouter({ db = null, env = process.env, whatsappProv
   }))
 
   router.post('/reminders/:id/retry', need('billing.reminders'), idParam('id'), validate, wrap(async (req, res) => {
-    await retryReminder(pool(), Number(req.params.id), { actorId: actor(req) })
+    // "The cause is fixed" overrides the portal's own judgment, so it belongs
+    // to the people who change the reminder setup.
+    const afterFix = req.body?.afterFix === true
+    if (afterFix && !can(req, 'billing.configure')) return res.status(403).json({ error: 'Only someone who changes the reminder setup can retry this failure', code: 'forbidden' })
+    await retryReminder(pool(), Number(req.params.id), { actorId: actor(req), afterFix })
     res.json({ ok: true })
   }))
 

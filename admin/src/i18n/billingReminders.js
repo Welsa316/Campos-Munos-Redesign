@@ -80,6 +80,10 @@ export const BILLING_REMINDERS = {
     'ask.not_arrived.title': 'Confirm the client did not receive it?',
     'ask.not_arrived.body': 'It can then be retried.',
     'ask.not_arrived.action': 'It did not arrive',
+    'retry_fixed': 'Retry after fixing',
+    'ask.retry_fixed.title': 'Retry the reminder for {name}?',
+    'ask.retry_fixed.body': 'Retrying does not fix this kind of failure on its own. Retry only once the cause shown above is fixed, for example the template is approved in WhatsApp Manager or the sending number has changed. Otherwise it fails again.',
+    'ask.retry_fixed.action': 'It is fixed, retry',
 
     // What an action did (billingText: evaluateNotice, dispatchNotice, approveNotice).
     'notice.created': { one: '{count} new draft.', other: '{count} new drafts.' },
@@ -286,6 +290,10 @@ export const BILLING_REMINDERS = {
     'ask.not_arrived.title': '¿Confirma que el cliente no lo recibió?',
     'ask.not_arrived.body': 'Después se puede reintentar.',
     'ask.not_arrived.action': 'No llegó',
+    'retry_fixed': 'Reintentar tras corregirlo',
+    'ask.retry_fixed.title': '¿Reintentar el recordatorio de {name}?',
+    'ask.retry_fixed.body': 'Reintentar no corrige este tipo de error por sí solo. Reintente solo cuando la causa que se muestra arriba esté corregida, por ejemplo, la plantilla ya está aprobada en WhatsApp Manager o cambió el número de envío. Si no, vuelve a fallar.',
+    'ask.retry_fixed.action': 'Está corregido, reintentar',
 
     'notice.created': { one: '{count} borrador nuevo.', other: '{count} borradores nuevos.' },
     'notice.not_created': ' No se crearon: {why}.',

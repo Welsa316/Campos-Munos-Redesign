@@ -493,14 +493,23 @@ export async function clearCancelled(db, { now = new Date(), actorId = null } = 
 }
 
 /** Retry only a definite failure (never 'unknown'), and only a few times. */
-export async function retryReminder(db, id, { actorId }) {
+/**
+ * Put a failed reminder back to approved. A failure the portal judged that
+ * retrying cannot fix (a template Meta does not have, a wrong number) can
+ * still be retried with `afterFix`: someone fixed the cause outside the
+ * portal (the template approved, the sending number changed), which the
+ * portal has no way to see. The route allows that only to people who change
+ * the reminder setup.
+ */
+export async function retryReminder(db, id, { actorId, afterFix = false }) {
   const r = (await db.query('SELECT state, attempts, last_error_retryable FROM billing_reminders WHERE id = $1', [id])).rows[0]
   if (!r) throw new ReminderError('Reminder not found', 404, 'not_found')
   if (r.state !== 'failed') throw new ReminderError('Only a failed reminder can be retried. A reminder whose delivery is unknown must be checked in WhatsApp first.', 409, 'bad_state')
-  if (!r.last_error_retryable) throw new ReminderError('This failure will not go away by retrying (wrong number, template, or a rejected message). Fix the cause first.', 409, 'not_retryable')
+  if (!r.last_error_retryable && afterFix !== true) throw new ReminderError('This failure will not go away by retrying (wrong number, template, or a rejected message). Fix the cause first.', 409, 'not_retryable')
   if (r.attempts >= MAX_ATTEMPTS) throw new ReminderError(`Already tried ${r.attempts} times`, 409, 'too_many_attempts')
-  await db.query("UPDATE billing_reminders SET state = 'approved', approved_by = $2, approved_at = NOW(), updated_at = NOW() WHERE id = $1 AND state = 'failed'", [id, actorId])
-  await audit(db, { actorId, action: 'reminders.retried', entityType: 'reminder', entityId: id })
+  const { rowCount } = await db.query("UPDATE billing_reminders SET state = 'approved', approved_by = $2, approved_at = NOW(), updated_at = NOW() WHERE id = $1 AND state = 'failed'", [id, actorId])
+  if (!rowCount) throw new ReminderError('This reminder changed while you were looking at it. Reload and try again.', 409, 'bad_state')
+  await audit(db, { actorId, action: 'reminders.retried', entityType: 'reminder', entityId: id, details: r.last_error_retryable ? {} : { afterFix: true } })
 }
 
 /** Staff confirm an 'unknown' send arrived (seen in the WhatsApp app). */
