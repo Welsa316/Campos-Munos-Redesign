@@ -218,7 +218,7 @@ export const obligationKey = (externalInvoiceId, dueDate) => `${externalInvoiceI
  * Messaging provider interface (providers/whatsapp/mock.js, meta.js).
  *
  *   mode: 'mock' | 'meta'
- *   describe() → { mode, configured, graphVersion, phoneNumberId? }   (no secrets)
+ *   describe() → { mode, configured, graphVersion, phoneNumberId?, otherPhoneNumberIds? }   (no secrets)
  *   sendTemplate({ to, templateName, languageCode, bodyParams, idempotencyKey }) →
  *       { ok: true,  providerMessageId, simulated }
  *     | { ok: false, outcome: 'failed'|'unknown', error: { code, message, retryable }, simulated }
@@ -227,6 +227,8 @@ export const obligationKey = (externalInvoiceId, dueDate) => `${externalInvoiceI
  *                 body we cannot read): NEVER resend automatically.
  *   to: E.164 digits without '+', e.g. '15045550101'.
  *   bodyParams: string[] for the template body's {{1}}, {{2}}, …
+ *   Every send also takes an optional `from` (a phone number id of the firm's);
+ *   meta sends from it when it is one of the configured numbers.
  *
  * The mock never touches the network; it reports receipts through the same
  * path the real webhook uses, marked simulated.

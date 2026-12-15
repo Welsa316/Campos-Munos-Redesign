@@ -153,6 +153,9 @@ function networkErrorCode(err) {
 export function createMetaWhatsAppProvider({
   accessToken,
   phoneNumberId,
+  // Other numbers of the same WhatsApp account this token may send from. A
+  // call names one with `from`; any other value sends from phoneNumberId.
+  otherNumberIds = [],
   graphVersion = DEFAULT_GRAPH_API_VERSION,
   fetchImpl = globalThis.fetch,
   timeoutMs = 15000,
@@ -166,9 +169,20 @@ export function createMetaWhatsAppProvider({
   if (numberId && !PHONE_NUMBER_ID_RE.test(numberId)) {
     throw new WhatsAppConfigError('WhatsApp phone number id must be digits only')
   }
+  const others = (Array.isArray(otherNumberIds) ? otherNumberIds : [])
+    .map((id) => String(id ?? '').trim()).filter((id) => id && id !== numberId)
+  if (others.some((id) => !PHONE_NUMBER_ID_RE.test(id))) {
+    throw new WhatsAppConfigError('WhatsApp phone number id must be digits only')
+  }
   if (typeof fetchImpl !== 'function') throw new WhatsAppConfigError('fetchImpl must be a function')
   const configured = Boolean(token && numberId)
-  const url = `${GRAPH_BASE}/${graphVersion}/${numberId}/messages`
+  const known = new Set([numberId, ...others])
+  // The number a call goes out from: the one it names when that is one of
+  // ours, otherwise the default. A number we do not hold is never used.
+  const sender = (from) => {
+    const id = String(from ?? '').trim()
+    return id && known.has(id) ? id : numberId
+  }
 
   // Remove the token and anything shaped like a phone number from text that
   // may be returned to callers or shown to staff.
@@ -184,7 +198,7 @@ export function createMetaWhatsAppProvider({
     return { ok: false, outcome, error, simulated: false }
   }
 
-  async function sendTemplate({ to, templateName, languageCode, bodyParams = [], idempotencyKey } = {}) {
+  async function sendTemplate({ to, templateName, languageCode, bodyParams = [], idempotencyKey, from } = {}) {
     const ids = { idempotencyKey: typeof idempotencyKey === 'string' ? idempotencyKey : null }
     if (!configured) {
       return fail('failed', { code: 'not_configured', category: 'config', message: 'WhatsApp Cloud API credentials are not configured', retryable: false }, ids)
@@ -200,7 +214,7 @@ export function createMetaWhatsAppProvider({
       template.components = [{ type: 'body', parameters: bodyParams.map((text) => ({ type: 'text', text })) }]
     }
     const body = JSON.stringify({ messaging_product: 'whatsapp', recipient_type: 'individual', to, type: 'template', template })
-    return deliver(body, ids, 'template')
+    return deliver(body, ids, 'template', sender(from))
   }
 
   /**
@@ -209,7 +223,7 @@ export function createMetaWhatsAppProvider({
    * 131047 and a template is the only way. The caller checks the window
    * first (server/whatsapp/inbox.js); this is the transport.
    */
-  async function sendText({ to, body: text, idempotencyKey } = {}) {
+  async function sendText({ to, body: text, idempotencyKey, from } = {}) {
     const ids = { idempotencyKey: typeof idempotencyKey === 'string' ? idempotencyKey : null }
     if (!configured) {
       return fail('failed', { code: 'not_configured', category: 'config', message: 'WhatsApp Cloud API credentials are not configured', retryable: false }, ids, 'text')
@@ -220,10 +234,11 @@ export function createMetaWhatsAppProvider({
     const problem = validateTextRequest({ body: text, idempotencyKey })
     if (problem) return fail('failed', { code: 'invalid_request', category: 'invalid_request', message: problem, retryable: false }, ids, 'text')
     const body = JSON.stringify({ messaging_product: 'whatsapp', recipient_type: 'individual', to, type: 'text', text: { preview_url: false, body: text } })
-    return deliver(body, ids, 'text')
+    return deliver(body, ids, 'text', sender(from))
   }
 
-  async function deliver(body, ids, what) {
+  async function deliver(body, ids, what, number) {
+    const url = `${GRAPH_BASE}/${graphVersion}/${number}/messages`
     const fail_ = (outcome, error, logFields) => fail(outcome, error, logFields, what)
     const controller = new AbortController()
     let timedOut = false
@@ -298,7 +313,7 @@ export function createMetaWhatsAppProvider({
    * A photo, document, voice note or video already uploaded with
    * uploadMedia. Same window rule as free text; the caller checks it.
    */
-  async function sendMedia({ to, kind, mediaId, caption = '', filename = '', idempotencyKey } = {}) {
+  async function sendMedia({ to, kind, mediaId, caption = '', filename = '', idempotencyKey, from } = {}) {
     const ids = { idempotencyKey: typeof idempotencyKey === 'string' ? idempotencyKey : null }
     if (!configured) {
       return fail('failed', { code: 'not_configured', category: 'config', message: 'WhatsApp Cloud API credentials are not configured', retryable: false }, ids, 'file')
@@ -312,7 +327,7 @@ export function createMetaWhatsAppProvider({
     if (caption && kind !== 'audio') part.caption = caption
     if (kind === 'document' && filename) part.filename = filename
     const body = JSON.stringify({ messaging_product: 'whatsapp', recipient_type: 'individual', to, type: kind, [kind]: part })
-    return deliver(body, ids, 'file')
+    return deliver(body, ids, 'file', sender(from))
   }
 
   const auth = { Authorization: `Bearer ${token}` }
@@ -329,7 +344,7 @@ export function createMetaWhatsAppProvider({
    * Hand a file to Meta, which answers with the id sendMedia needs. Nothing
    * reaches the client at this step, so every failure is a plain "not sent".
    */
-  async function uploadMedia({ bytes, mimeType, filename } = {}) {
+  async function uploadMedia({ bytes, mimeType, filename, from } = {}) {
     if (!configured) return { ok: false, error: { code: 'not_configured', message: 'WhatsApp Cloud API credentials are not configured' } }
     if (!Buffer.isBuffer(bytes) || !bytes.length || typeof mimeType !== 'string' || !mimeType) {
       return { ok: false, error: { code: 'invalid_request', message: 'A file and its type are required' } }
@@ -340,7 +355,7 @@ export function createMetaWhatsAppProvider({
         form.append('messaging_product', 'whatsapp')
         form.append('type', mimeType)
         form.append('file', new Blob([bytes], { type: mimeType }), filename || 'file')
-        const res = await fetchImpl(`${GRAPH_BASE}/${graphVersion}/${numberId}/media`, { method: 'POST', headers: auth, body: form, signal })
+        const res = await fetchImpl(`${GRAPH_BASE}/${graphVersion}/${sender(from)}/media`, { method: 'POST', headers: auth, body: form, signal })
         const json = await res.json().catch(() => null)
         if (res.ok && typeof json?.id === 'string' && MEDIA_ID_RE.test(json.id)) return { ok: true, mediaId: json.id }
         const code = Number.isInteger(json?.error?.code) ? json.error.code : `http_${res.status}`
@@ -360,13 +375,13 @@ export function createMetaWhatsAppProvider({
    * Resolves { ok: true, bytes, mimeType } or
    * { ok: false, gone, tooLarge, byteSize, error }; never throws.
    */
-  async function downloadMedia(mediaId, { maxBytes = Infinity } = {}) {
+  async function downloadMedia(mediaId, { maxBytes = Infinity, from } = {}) {
     if (!configured) return { ok: false, error: { code: 'not_configured', message: 'WhatsApp Cloud API credentials are not configured' } }
     if (!MEDIA_ID_RE.test(String(mediaId ?? ''))) return { ok: false, gone: true, error: { code: 'invalid_media_id', message: 'Not a media id' } }
     const tooLarge = (byteSize) => ({ ok: false, tooLarge: true, byteSize, error: { code: 'too_large', message: 'The file is over the size limit' } })
     try {
       return await within(MEDIA_TIMEOUT_MS, async (signal) => {
-        const metaRes = await fetchImpl(`${GRAPH_BASE}/${graphVersion}/${mediaId}?phone_number_id=${numberId}`, { headers: auth, signal })
+        const metaRes = await fetchImpl(`${GRAPH_BASE}/${graphVersion}/${mediaId}?phone_number_id=${sender(from)}`, { headers: auth, signal })
         const meta = await metaRes.json().catch(() => null)
         if (!metaRes.ok) {
           const code = Number.isInteger(meta?.error?.code) ? meta.error.code : `http_${metaRes.status}`
@@ -396,7 +411,7 @@ export function createMetaWhatsAppProvider({
 
   return {
     mode: 'meta',
-    describe: () => ({ mode: 'meta', configured, graphVersion, phoneNumberId: numberId || null }),
+    describe: () => ({ mode: 'meta', configured, graphVersion, phoneNumberId: numberId || null, ...(others.length ? { otherPhoneNumberIds: others } : {}) }),
     sendTemplate,
     sendText,
     sendMedia,

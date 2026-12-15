@@ -24,7 +24,7 @@ import {
   upsertContact, recordOptIn, recordOptOut, saveRule, saveTemplate, loadRules, loadTemplates,
   getReminderSettings, saveReminderSettings, getConsentPolicy, saveConsentPolicy, ReminderError,
 } from '../billing/reminderService.js'
-import { createWhatsAppProvider, whatsappSendingEnabled } from '../billing/providers/whatsapp/index.js'
+import { createWhatsAppProvider, whatsappSendingEnabled, whatsappNumberIds } from '../billing/providers/whatsapp/index.js'
 import { handleWhatsAppEvent } from '../billing/whatsappInbound.js'
 import { SUPPRESSION_REASONS, CANCEL_REASONS } from '../billing/reminderModel.js'
 import { loadRingCentralConfig } from '../integrations/ringcentral/config.js'
@@ -46,6 +46,7 @@ export function createBillingRouter({ db = null, env = process.env, whatsappProv
     if (whatsapp) return whatsapp
     try {
       whatsapp = createWhatsAppProvider(env, {
+        sender: 'reminders',
         onStatus: (st) => handleWhatsAppEvent(pool(), {
           kind: 'status', key: `status:${st.providerMessageId}:${st.status}`, messageId: st.providerMessageId,
           status: st.status, raw: { errors: st.errors }, timestamp: st.timestamp,
@@ -464,6 +465,8 @@ export function createBillingRouter({ db = null, env = process.env, whatsappProv
     const waConfigured = Boolean(env.WHATSAPP_VERIFY_TOKEN && env.META_APP_SECRET)
     const waMode = env.WHATSAPP_PROVIDER?.trim().toLowerCase() === 'meta' ? 'meta' : 'mock'
     const waSendConfigured = Boolean(env.WHATSAPP_ACCESS_TOKEN && env.WHATSAPP_PHONE_NUMBER_ID)
+    const numbers = whatsappNumberIds(env)
+    const remindersOwnNumber = numbers.reminders !== numbers.main
     res.json([
       { key: 'eimmigration_import', name: 'eImmigration report importer', state: 'connected',
         detail: lastImport ? `Last import applied ${lastImport.applied_at.toISOString()}` : 'No report imported yet' },
@@ -473,7 +476,7 @@ export function createBillingRouter({ db = null, env = process.env, whatsappProv
         detail: waMode === 'mock'
           ? `Simulated sending; no message reaches anyone. Webhook ${waConfigured ? 'secrets set (receiving)' : 'secrets not set'}.`
           : !waSendConfigured ? 'WHATSAPP_PROVIDER=meta but the access token or phone number id is missing'
-            : whatsappSendingEnabled(env) ? 'Sending switched on. Confirm with a test message to a staff phone.' : 'Configured, but sending is switched off (WHATSAPP_SENDING_ENABLED)' },
+            : `${whatsappSendingEnabled(env) ? 'Sending switched on. Confirm with a test message to a staff phone.' : 'Configured, but sending is switched off (WHATSAPP_SENDING_ENABLED)'}${remindersOwnNumber ? ' Payment reminders go out from their own number (WHATSAPP_REMINDERS_PHONE_NUMBER_ID); Inbox replies go from the number the client wrote to.' : ''}` },
       ringcentral,
       emailCard(env),
     ])
