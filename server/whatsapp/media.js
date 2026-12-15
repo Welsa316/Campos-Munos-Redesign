@@ -117,7 +117,8 @@ const MEDIA_ID_SQL = `COALESCE(e.payload->'image'->>'id', e.payload->'audio'->>'
  * the same file twice at once), tried up to five times, and given up on when
  * Meta says it no longer has it.
  *
- * provider.downloadMedia(mediaId, { maxBytes }) resolves
+ * provider.downloadMedia(mediaId, { maxBytes, from }) resolves, from being
+ * the firm number the file was sent to (Meta checks it matches)
  *   { ok: true, bytes, mimeType } | { ok: false, gone, tooLarge, byteSize, error }.
  */
 export async function copyPendingMedia(db, provider, { limit = 10, log } = {}) {
@@ -150,7 +151,7 @@ export async function copyPendingMedia(db, provider, { limit = 10, log } = {}) {
                  AND (attempts = 0 OR updated_at < NOW() - make_interval(mins => 10 * attempts * attempts))
                ORDER BY id LIMIT $2 FOR UPDATE SKIP LOCKED)
         AND e.id = m.event_id
-      RETURNING m.id, m.attempts, m.filename, ${MEDIA_ID_SQL} AS media_id`,
+      RETURNING m.id, m.attempts, m.filename, ${MEDIA_ID_SQL} AS media_id, e.phone_number_id`,
     [MAX_ATTEMPTS, limit]
   )).rows
 
@@ -160,7 +161,7 @@ export async function copyPendingMedia(db, provider, { limit = 10, log } = {}) {
     let res
     try {
       res = row.media_id
-        ? await provider.downloadMedia(row.media_id, { maxBytes: MAX_MEDIA_BYTES })
+        ? await provider.downloadMedia(row.media_id, { maxBytes: MAX_MEDIA_BYTES, from: row.phone_number_id })
         : { ok: false, gone: true, error: { code: 'no_media_id', message: 'The message no longer names a file' } }
     } catch (err) {
       res = { ok: false, error: { code: 'exception', message: err.message } }
