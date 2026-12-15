@@ -23,6 +23,18 @@ export const SECTIONS = {
 
 export const UPDATES = [
   {
+    id: 'reminders-status-templates',
+    at: '2026-12-15T15:49:00Z',
+    section: 'billing',
+    any: ['billing.configure'],
+    title: 'Three more of the firm\'s payment messages',
+    summary: 'Billing → Reminders → Rules & templates now lists "payment received", "partial payment" and "payment plan completed", copied word for word from the firm\'s Payment Plan WhatsApp Messages.',
+    points: [
+      'They have no blanks: every client gets the same text.',
+      'Nothing sends them yet. Submit them in WhatsApp Manager under the same names (payment_received, payment_partial, payment_plan_completed) and tick "Approved by Meta" here once Meta approves each one.',
+    ],
+  },
+  {
     id: 'reminders-start-over',
     at: '2026-12-15T02:04:00Z',
     section: 'billing',
