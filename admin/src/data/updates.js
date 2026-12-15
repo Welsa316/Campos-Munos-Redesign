@@ -24,7 +24,7 @@ export const SECTIONS = {
 export const UPDATES = [
   {
     id: 'reminders-start-over',
-    at: '2026-12-15T01:11:00Z',
+    at: '2026-12-15T02:04:00Z',
     section: 'billing',
     any: ['billing.configure'],
     title: 'Start over on cancelled payment reminders',
