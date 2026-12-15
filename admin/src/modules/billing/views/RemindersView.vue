@@ -88,6 +88,7 @@
             <button v-if="canAct && r.state === 'draft'" @click="approve([r.id])" :disabled="Boolean(busy)" class="px-3 py-1.5 rounded-lg bg-brand-navy text-white font-semibold hover:bg-brand-navy-dark">{{ t(r.action === 'staff_followup' ? 'mark_done' : 'approve') }}</button>
             <button v-if="canAct && ['draft', 'approved', 'unknown'].includes(r.state)" @click="ask(r, 'cancel')" :disabled="Boolean(busy)" :aria-expanded="isAsking(r, 'cancel')" class="px-3 py-1.5 rounded-lg text-gray-600 hover:text-brand-red hover:bg-red-50">{{ t('cancel') }}</button>
             <button v-if="canAct && r.state === 'failed' && r.last_error_retryable" @click="retry(r)" :disabled="Boolean(busy)" class="px-3 py-1.5 rounded-lg ring-1 ring-brand-navy/30 text-brand-navy font-semibold hover:bg-brand-surface">{{ t('retry') }}</button>
+            <button v-if="canConfigure && r.state === 'failed' && !r.last_error_retryable" @click="ask(r, 'retry_fixed')" :disabled="Boolean(busy)" :aria-expanded="isAsking(r, 'retry_fixed')" class="px-3 py-1.5 rounded-lg ring-1 ring-brand-navy/30 text-brand-navy font-semibold hover:bg-brand-surface">{{ t('retry_fixed') }}</button>
             <template v-if="canAct && r.state === 'unknown'">
               <button @click="ask(r, 'arrived')" :disabled="Boolean(busy)" :aria-expanded="isAsking(r, 'arrived')" class="px-3 py-1.5 rounded-lg ring-1 ring-green-600/40 text-green-800 font-semibold hover:bg-green-50">{{ t('it_arrived') }}</button>
               <button @click="ask(r, 'not_arrived')" :disabled="Boolean(busy)" :aria-expanded="isAsking(r, 'not_arrived')" class="px-3 py-1.5 rounded-lg ring-1 ring-gray-300 text-gray-700 hover:bg-gray-50">{{ t('it_did_not') }}</button>
@@ -395,6 +396,7 @@ const ASK = {
   cancel: { title: 'ask.cancel.title', body: '', action: 'ask.cancel.action' },
   arrived: { title: 'ask.arrived.title', body: 'ask.arrived.body', action: 'ask.arrived.action' },
   not_arrived: { title: 'ask.not_arrived.title', body: 'ask.not_arrived.body', action: 'ask.not_arrived.action' },
+  retry_fixed: { title: 'ask.retry_fixed.title', body: 'ask.retry_fixed.body', action: 'ask.retry_fixed.action' },
 }
 const askTitle = (kind, r) => t(ASK[kind].title, { name: r.client_name || t('this_client') })
 const asking = ref(null)
@@ -404,6 +406,7 @@ function answer(r) {
   const kind = asking.value?.kind
   asking.value = null
   if (kind === 'cancel') act('cancel', () => post(`/api/billing/reminders/${r.id}/cancel`, {}))
+  else if (kind === 'retry_fixed') act('retry', () => post(`/api/billing/reminders/${r.id}/retry`, { afterFix: true }), () => t('notice.retried'))
   else if (kind) act('resolve', () => post(`/api/billing/reminders/${r.id}/resolve`, { delivered: kind === 'arrived' }))
 }
 const retry = (r) => act('retry', () => post(`/api/billing/reminders/${r.id}/retry`, {}), () => t('notice.retried'))
