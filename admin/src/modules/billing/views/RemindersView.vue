@@ -190,7 +190,7 @@
             </label>
             <button @click="saveTemplate(tpl)" :disabled="Boolean(busy)" class="ml-auto px-3 py-1.5 rounded-lg bg-brand-navy text-white text-xs font-ui font-semibold hover:bg-brand-navy-dark">{{ t('save') }}</button>
           </div>
-          <p class="text-[11px] font-ui text-gray-500">{{ t('tpl.blanks', { list: blanksOf(tpl) }) }}</p>
+          <p class="text-[11px] font-ui text-gray-500">{{ tpl.params?.length ? t('tpl.blanks', { list: blanksOf(tpl) }) : t('tpl.no_blanks') }}</p>
           <div class="grid grid-cols-[minmax(0,1fr)] md:grid-cols-2 gap-3">
             <div v-for="(l, tongue) in tpl.languages" :key="tongue">
               <label :for="`body-${tpl.key}-${tongue}`" class="text-[11px] font-ui font-semibold text-gray-700">{{ t(tongue === 'es' ? 'tpl.lang.es' : 'tpl.lang.en') }} ({{ l.code }})</label>

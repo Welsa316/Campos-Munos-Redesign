@@ -162,6 +162,13 @@ paid this month, Balance Remaining → balance due.
   instructions do. A draft made before a client's autopay changed, or before
   a rule's autopay setting changed, is cancelled ("autopay changed") rather
   than sent with the wrong message. The next stage drafts the right one.
+- **Received, partial and completed are templates only, for now.** The firm's
+  messages 3, 4 and 6 are in the template list as `payment_received`,
+  `payment_partial` and `payment_plan_completed`, word for word and with no
+  blanks. No rule sends them yet: the reminder rules fire on due dates, and
+  these depend on what the report says was paid. Submit them in WhatsApp
+  Manager under those exact names (category Utility, Spanish `es` and English
+  `en`) so they are approved by the time a rule uses them.
 
 ## 5. Activating the eImmigration API (later)
 

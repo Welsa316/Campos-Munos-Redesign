@@ -143,6 +143,7 @@ export const BILLING_REMINDERS = {
     'tpl.placeholders': 'Never add case details or immigration status.',
     // {{1}} and the like are WhatsApp's own placeholders; {list} pairs each with what fills it.
     'tpl.blanks': 'Blanks the portal fills in: {list}',
+    'tpl.no_blanks': 'No blanks: every client gets this text exactly as written.',
     'tpl.param.clientFirstName': 'client\'s first name',
     'tpl.param.amountDue': 'amount',
     'tpl.param.dueDate': 'due date',
@@ -343,6 +344,7 @@ export const BILLING_REMINDERS = {
     'tpl.note': 'Este texto es la vista previa que aprueba el personal. Lo que reciben los clientes es la versión que Meta aprobó con el mismo nombre en WhatsApp Manager (categoría: Utility), así que mantenga las dos idénticas y marque “Aprobada por Meta” solo cuando lo esté. El envío real rechaza las plantillas que no estén marcadas.',
     'tpl.placeholders': 'Nunca agregue detalles del caso ni el estatus migratorio.',
     'tpl.blanks': 'Espacios que llena el portal: {list}',
+    'tpl.no_blanks': 'Sin espacios: todos los clientes reciben este texto tal como está escrito.',
     'tpl.param.clientFirstName': 'nombre del cliente',
     'tpl.param.amountDue': 'monto',
     'tpl.param.dueDate': 'fecha de vencimiento',

@@ -75,8 +75,12 @@ export const DEFAULT_RULES = [
  */
 // The firm's own wording (its "Payment Plan WhatsApp Messages", messages 1,
 // 2 and 5), one language per message. The fixed "15" became {{1}}, the real
-// due date, so one template serves every due day.
+// due date, so one template serves every due day. Messages 3, 4 and 6
+// (received, partial, completed) carry nothing that changes per client, so
+// they have no blanks and are copied as written.
 const paragraphs = (...p) => p.join('\n\n')
+const RECEIVED_ES = 'Recibimos su pago. ¡Gracias por la oportunidad de asistirle en su caso de inmigración! Hemos enviado una confirmación automática de pago a su correo electrónico desde office@camulaw.com. Si no la recibió, por favor háganoslo saber.'
+const RECEIVED_EN = 'We have received your payment. Thank you for the opportunity to assist you with your immigration case! We have sent an automatic payment confirmation to your email address from office@camulaw.com. If you did not receive it, please let us know.'
 const CONTACT_ES = 'Si tiene alguna pregunta sobre su balance o plan de pago, por favor contacte a nuestra oficina al 504-910-6508 durante horario laboral, de lunes a viernes, de 9:30 a.m. a 4:30 p.m.'
 const CONTACT_EN = 'If you have any questions regarding your balance or payment plan, please contact our office at 504-910-6508 during business hours, Monday through Friday, from 9:30 a.m. to 4:30 p.m.'
 
@@ -163,6 +167,94 @@ export const DEFAULT_TEMPLATES = [
           'Good day,',
           'We hope you are doing well! We would like to remind you that you are enrolled in our automatic payment system (autopay), and your monthly payment will be processed automatically on {{1}}. No action is required from you — this is simply a courtesy reminder.',
           'We truly value the opportunity to support you with your immigration case.',
+          CONTACT_EN,
+          'Thank you for your trust,\nCML Team',
+        ),
+      },
+    },
+  },
+  {
+    key: 'payment_received',
+    metaName: 'payment_received',
+    category: 'utility',
+    params: [],
+    languages: {
+      es: {
+        code: 'es',
+        body: paragraphs(
+          'Este es un mensaje automático de Campos Munos Law, LLC.',
+          'Buenos días,',
+          RECEIVED_ES,
+          CONTACT_ES,
+          'Gracias por su confianza,\nEquipo CML',
+        ),
+      },
+      en: {
+        code: 'en',
+        body: paragraphs(
+          'This is an automated message from Campos Munos Law, LLC.',
+          'Good day,',
+          RECEIVED_EN,
+          CONTACT_EN,
+          'Thank you for your trust,\nCML Team',
+        ),
+      },
+    },
+  },
+  {
+    key: 'payment_partial',
+    metaName: 'payment_partial',
+    category: 'utility',
+    params: [],
+    languages: {
+      es: {
+        code: 'es',
+        body: paragraphs(
+          'Este es un mensaje automático de Campos Munos Law, LLC.',
+          'Buenos días,',
+          RECEIVED_ES,
+          'Sin embargo, el pago que recibimos no cubre el monto completo de su pago mensual. Hemos enviado su enlace de pago a su correo electrónico. Le pedimos amablemente que complete el resto de su pago lo antes posible.',
+          CONTACT_ES,
+          'Gracias por su confianza,\nEquipo CML',
+        ),
+      },
+      en: {
+        code: 'en',
+        body: paragraphs(
+          'This is an automated message from Campos Munos Law, LLC.',
+          'Good day,',
+          RECEIVED_EN,
+          'However, the payment we received does not cover your full monthly payment amount. We have sent your payment link to your email address. We kindly ask that you complete the rest of your payment as soon as possible.',
+          CONTACT_EN,
+          'Thank you for your trust,\nCML Team',
+        ),
+      },
+    },
+  },
+  {
+    key: 'payment_plan_completed',
+    metaName: 'payment_plan_completed',
+    category: 'utility',
+    params: [],
+    languages: {
+      es: {
+        code: 'es',
+        body: paragraphs(
+          'Este es un mensaje automático de Campos Munos Law, LLC.',
+          'Buenos días,',
+          RECEIVED_ES,
+          '¡Felicitaciones! Su plan de pagos para esta factura ya ha sido completamente pagado y no queda ningún saldo en este caso; sin embargo, tenga en cuenta que podría tener otro saldo pendiente si tiene otros casos activos con nuestra firma.',
+          CONTACT_ES,
+          'Gracias por su confianza,\nEquipo CML',
+        ),
+      },
+      en: {
+        code: 'en',
+        body: paragraphs(
+          'This is an automated message from Campos Munos Law, LLC.',
+          'Good day,',
+          RECEIVED_EN,
+          'Congratulations — your payment plan for this invoice is now fully paid off, and there is no remaining balance on this case, though please note you may still have a separate balance if you have other active cases with our firm.',
           CONTACT_EN,
           'Thank you for your trust,\nCML Team',
         ),

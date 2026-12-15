@@ -529,6 +529,24 @@ test('reminder settings, rules and templates keep only known, typed values', { s
     await seedReminderDefaults(db)
   })
 
+  await t.test('received, partial and completed arrive on deploy and can be marked approved, with no blanks to fill', async () => {
+    const keys = ['payment_partial', 'payment_plan_completed', 'payment_received']
+    const rows = (await db.query('SELECT key, meta_name, params, meta_approved FROM billing_message_templates WHERE key = ANY($1) ORDER BY key', [keys])).rows
+    assert.deepEqual(rows.map((r) => [r.key, r.meta_name, r.params, r.meta_approved]), keys.map((k) => [k, k, [], false]))
+
+    const listed = await call('GET', '/api/billing/reminders/config')
+    assert.equal(listed.status, 200, listed.text)
+    const tpl = listed.json.templates.find((x) => x.key === 'payment_received')
+    assert.ok(tpl, 'staff see it in the portal')
+
+    const wrong = await call('PUT', '/api/billing/reminders/templates/payment_received', { body: { metaApproved: true, languages: { ...tpl.languages, es: { ...tpl.languages.es, body: `${tpl.languages.es.body} {{1}}` } } } })
+    assert.equal(wrong.status, 400, 'a blank the portal cannot fill is refused')
+    const ok = await call('PUT', '/api/billing/reminders/templates/payment_received', { body: { metaApproved: true, languages: tpl.languages } })
+    assert.equal(ok.status, 200, ok.text)
+    assert.equal((await db.query("SELECT meta_approved FROM billing_message_templates WHERE key = 'payment_received'")).rows[0].meta_approved, true)
+    await db.query("UPDATE billing_message_templates SET meta_approved = FALSE, updated_by = NULL WHERE key = 'payment_received'")
+  })
+
   await t.test('an English template set up as en_US becomes en on deploy, even once approved, and keeps its wording', async () => {
     const { seedReminderDefaults } = await import('./reminderModel.js')
     const adminId = (await db.query("SELECT id FROM admin_users WHERE role = 'admin' LIMIT 1")).rows[0].id
