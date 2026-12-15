@@ -23,6 +23,18 @@ export const SECTIONS = {
 
 export const UPDATES = [
   {
+    id: 'reminders-retry-after-fix',
+    at: '2026-12-15T17:24:00Z',
+    section: 'billing',
+    any: ['billing.configure'],
+    title: 'Retry a failed reminder after fixing its cause',
+    summary: 'Under Billing → Reminders → Delivery problems, "Retry after fixing" sends a failed reminder again once the cause is fixed, for example a template now approved in WhatsApp Manager or a changed sending number.',
+    points: [
+      'Before this, a failure like "template does not exist" could not be retried from the portal, even after it was fixed.',
+      'The portal asks you to confirm the cause is fixed first, and the activity log records the retry.',
+    ],
+  },
+  {
     id: 'reminders-send-skips-waiting',
     at: '2026-12-15T17:14:00Z',
     section: 'billing',
