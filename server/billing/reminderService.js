@@ -459,6 +459,39 @@ export async function cancelReminder(db, id, { actorId }) {
   await audit(db, { actorId, action: 'reminders.cancelled', entityType: 'reminder', entityId: id })
 }
 
+// Cancelled reminders that never reached anyone: never marked sent, and no
+// send attempt other than a definite failure. One that may have arrived
+// ('unknown', or anything Meta accepted) is never cleared.
+const CLEARABLE_SQL = `r.state = 'cancelled' AND r.sent_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM billing_messages m WHERE m.reminder_id = r.id AND m.status <> 'failed')`
+
+/** How many cancelled reminders "Start over" would clear. */
+export async function countClearable(db) {
+  return Number((await db.query(`SELECT COUNT(*)::int AS n FROM billing_reminders r WHERE ${CLEARABLE_SQL}`)).rows[0].n)
+}
+
+/**
+ * Start over: delete cancelled reminders that were never sent, so the same
+ * payment and stage can be drafted again, then check for due reminders.
+ * A cancelled reminder otherwise blocks its payment and stage for good.
+ * Failed attempts stay in billing_messages (their reminder link is cleared),
+ * and the activity log keeps what was cleared.
+ */
+export async function clearCancelled(db, { now = new Date(), actorId = null } = {}) {
+  const cleared = (await db.query(
+    `DELETE FROM billing_reminders r WHERE ${CLEARABLE_SQL}
+     RETURNING r.id, r.obligation_key, r.rule_key, r.cancel_reason`
+  )).rows
+  if (cleared.length) {
+    await audit(db, {
+      actorId, action: 'reminders.cleared_cancelled', entityType: 'reminders',
+      details: { cleared: cleared.length, reminders: cleared.map((r) => ({ id: Number(r.id), obligation: r.obligation_key, rule: r.rule_key, reason: r.cancel_reason })) },
+    })
+  }
+  const ev = await evaluate(db, { now, actorId })
+  return { cleared: cleared.length, created: ev.created, suppressed: ev.suppressed }
+}
+
 /** Retry only a definite failure (never 'unknown'), and only a few times. */
 export async function retryReminder(db, id, { actorId }) {
   const r = (await db.query('SELECT state, attempts, last_error_retryable FROM billing_reminders WHERE id = $1', [id])).rows[0]

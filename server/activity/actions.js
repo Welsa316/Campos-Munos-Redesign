@@ -168,6 +168,7 @@ export const ACTIONS = {
   'POST /api/billing/imports/:id/cancel': { key: 'billing.import_cancelled', label: 'Cancelled an eImmigration import', entity: 'import' },
   'GET /api/billing/imports/:id/exceptions.csv': { key: 'billing.import_exceptions', label: 'Downloaded an import’s exceptions', entity: 'import' },
   'POST /api/billing/reminders/evaluate': { key: 'reminders.drafted', label: 'Drafted payment reminders' },
+  'POST /api/billing/reminders/clear-cancelled': { key: 'reminders.started_over', label: 'Cleared cancelled payment reminders and drafted again' },
   'POST /api/billing/reminders/approve': { key: 'reminders.approved', label: 'Approved payment reminders',
     details: (req) => ({ count: count(body(req).ids) }) },
   'POST /api/billing/reminders/:id/cancel': { key: 'reminders.cancelled', label: 'Cancelled a payment reminder', entity: 'reminder' },

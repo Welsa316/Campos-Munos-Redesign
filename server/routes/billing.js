@@ -20,7 +20,7 @@ import {
 import { createFileImportBillingProvider, createEImmigrationApiProvider } from '../billing/providers/billing/index.js'
 import { audit } from '../billing/audit.js'
 import {
-  evaluate as evaluateReminders, cancelIneligible, approveReminders, cancelReminder, retryReminder, resolveUnknown, dispatch,
+  evaluate as evaluateReminders, cancelIneligible, countClearable, clearCancelled, approveReminders, cancelReminder, retryReminder, resolveUnknown, dispatch,
   upsertContact, recordOptIn, recordOptOut, saveRule, saveTemplate, loadRules, loadTemplates,
   getReminderSettings, saveReminderSettings, getConsentPolicy, saveConsentPolicy, ReminderError,
 } from '../billing/reminderService.js'
@@ -307,6 +307,19 @@ export function createBillingRouter({ db = null, env = process.env, whatsappProv
     const reasons = {}
     for (const s of r.suppressed) reasons[s.reason] = (reasons[s.reason] || 0) + 1
     res.json({ created: r.created, suppressed: Object.entries(reasons).map(([reason, count]) => ({ reason, label: SUPPRESSION_REASONS[reason] || reason, count })) })
+  }))
+
+  // Start over: clear cancelled reminders nobody received, then draft again.
+  router.get('/reminders/clearable', need('billing.configure'), wrap(async (_req, res) => {
+    res.json({ count: await countClearable(pool()) })
+  }))
+
+  router.post('/reminders/clear-cancelled', need('billing.configure'), wrap(async (req, res) => {
+    if (req.body?.confirm !== true) return res.status(400).json({ error: 'Confirm clearing the cancelled reminders' })
+    const r = await clearCancelled(pool(), { now: now(), actorId: actor(req) })
+    const reasons = {}
+    for (const s of r.suppressed) reasons[s.reason] = (reasons[s.reason] || 0) + 1
+    res.json({ cleared: r.cleared, created: r.created, suppressed: Object.entries(reasons).map(([reason, count]) => ({ reason, label: SUPPRESSION_REASONS[reason] || reason, count })) })
   }))
 
   router.post('/reminders/approve', need('billing.reminders'), wrap(async (req, res) => {
