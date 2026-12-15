@@ -24,7 +24,7 @@ export const SECTIONS = {
 export const UPDATES = [
   {
     id: 'reminders-send-skips-waiting',
-    at: '2026-12-15T16:52:00Z',
+    at: '2026-12-15T17:14:00Z',
     section: 'billing',
     any: ['billing.reminders'],
     title: '"Send approved now" sends everything that is ready',
