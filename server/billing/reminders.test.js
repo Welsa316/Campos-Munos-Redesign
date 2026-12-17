@@ -510,8 +510,9 @@ test('the autopay template is the firm\'s message 2, with the real date', () => 
   const t = DEFAULT_TEMPLATES.find((x) => x.key === 'payment_autopay_reminder')
   const es = renderMessage(t, 'es', { dueDate: '15 de enero de 2027' })
   const en = renderMessage(t, 'en', { dueDate: 'January 15, 2027' })
-  assert.match(es.preview, /se procesará automáticamente el 15 de enero de 2027\. No se requiere ninguna acción/)
-  assert.match(en.preview, /will be processed automatically on January 15, 2027\. No action is required/)
+  // As the firm revised it on 2026-12-17: the date holds unless the retainer says otherwise.
+  assert.match(es.preview, /se procesará automáticamente el 15 de enero de 2027, a menos que se indique lo contrario en su contrato de representación \(retainer\)\. No se requiere ninguna acción/)
+  assert.match(en.preview, /will be processed automatically on January 15, 2027, unless otherwise stated in your retainer\. No action is required/)
   assert.equal(es.languageCode, 'es')
   assert.equal(en.languageCode, 'en')
   assert.doesNotMatch(es.preview + en.preview, /enlace de pago|payment link/, 'no payment link for a client whose card is charged')

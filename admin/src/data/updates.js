@@ -23,6 +23,18 @@ export const SECTIONS = {
 
 export const UPDATES = [
   {
+    id: 'reminders-autopay-retainer',
+    at: '2026-12-17T06:29:00Z',
+    section: 'billing',
+    any: ['billing.configure'],
+    title: 'Autopay reminder updated to the firm\'s new wording',
+    summary: 'The autopay reminder now says the payment is charged on the due date "unless otherwise stated in your retainer", in Spanish and English, matching the firm\'s revised message.',
+    points: [
+      'The portal replaced the old text by itself. Anything you wrote into that template yourself was left alone.',
+      'Clients get the wording approved in WhatsApp Manager, so the template there needs the same change before it is approved.',
+    ],
+  },
+  {
     id: 'reminders-retry-after-fix',
     at: '2026-12-15T17:24:00Z',
     section: 'billing',
