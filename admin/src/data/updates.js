@@ -23,6 +23,18 @@ export const SECTIONS = {
 
 export const UPDATES = [
   {
+    id: 'results-home-fast',
+    at: '2026-12-17T10:49:00Z',
+    section: 'admin',
+    any: ['results.view'],
+    title: 'Home opens straight to your results',
+    summary: 'Home now shows only the Results overview, larger, and the figures appear the moment it opens: the last ones you saw, refreshed in the background.',
+    points: [
+      'The section cards are gone from your Home; every section is still in the bar on the left.',
+      '"Updating…" beside the heading shows while the newest figures load. Signing out clears the saved figures from the computer.',
+    ],
+  },
+  {
     id: 'results-page',
     at: '2026-12-17T10:05:00Z',
     section: 'admin',
