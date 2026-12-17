@@ -109,6 +109,11 @@ test('a reminder rule by what it does now', () => {
   assert.equal(ruleLabel(rule({ trigger: 'after_due', days: 1 }), 'es'), '1 día de atraso')
   assert.equal(ruleLabel(rule({ trigger: 'after_due', action: 'staff_followup', days: 14 })), 'Follow-up, 14 days overdue')
   assert.equal(ruleLabel(rule({ trigger: 'after_due', action: 'staff_followup', days: 14 }), 'es'), 'Seguimiento, 14 días de atraso')
+  assert.equal(ruleLabel(rule({ trigger: 'status', planStatus: 'paid', days: 0 })), 'Paid this month')
+  assert.equal(ruleLabel(rule({ trigger: 'status', planStatus: 'outstanding', days: 0 }), 'es'), 'No pagó este mes (vencido)')
+  for (const s of ['completed', 'paid', 'partial', 'outstanding']) {
+    for (const lang of ['en', 'es']) assert.doesNotMatch(ruleLabel(rule({ trigger: 'status', planStatus: s }), lang), /^rule\./)
+  }
 })
 
 test('the sending window', () => {

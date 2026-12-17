@@ -23,6 +23,20 @@ export const SECTIONS = {
 
 export const UPDATES = [
   {
+    id: 'reminders-status-rules',
+    at: '2026-12-17T22:23:00Z',
+    section: 'billing',
+    any: ['billing.configure'],
+    title: 'Messages from where each client stands in the payment-plan report',
+    summary: 'Four new rules in Billing → Reminders → Rules & templates draft a message for every client the monthly payment-plan report shows as Completed, Paid, Partial or Outstanding, the day the report is imported.',
+    points: [
+      'Completed gets "payment plan completed" (once), Paid gets "payment received", Partial gets "partial payment", and Outstanding gets "payment not received" with this month\'s due date in it. Pending clients still get the "due soon" reminders.',
+      'They start switched off. Tick the ones you want; each draft still waits for approval, and real sending needs the template approved by Meta.',
+      'A client gets one "payment not received" a month: when the report\'s message was drafted, the "overdue" rules skip that payment, and the other way round.',
+      'If a newer report shows the client paid, an unsent "payment not received" is withdrawn and "payment received" is drafted instead.',
+    ],
+  },
+  {
     id: 'results-home-fast',
     at: '2026-12-17T10:49:00Z',
     section: 'admin',
@@ -91,7 +105,7 @@ export const UPDATES = [
     summary: 'Billing → Reminders → Rules & templates now lists "payment received", "partial payment" and "payment plan completed", copied word for word from the firm\'s Payment Plan WhatsApp Messages.',
     points: [
       'They have no blanks: every client gets the same text.',
-      'Nothing sends them yet. Submit them in WhatsApp Manager under the same names (payment_received, payment_partial, payment_plan_completed) and tick "Approved by Meta" here once Meta approves each one.',
+      'Submit them in WhatsApp Manager under the same names (payment_received, payment_partial, payment_plan_completed) and tick "Approved by Meta" here once Meta approves each one.',
     ],
   },
   {

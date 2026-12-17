@@ -394,6 +394,29 @@ export const BILLING_SCHEMA_SQL = `
         WHERE action = 'whatsapp' AND template_key = 'payment_due_soon';
     END IF;
   END $$;
+
+  -- How this month stands on a payment plan, from a monthly payment-plan
+  -- report ("Paid This Month" and a due day such as "15th"): this month's
+  -- installment date and what was paid towards it. NULL for any other report.
+  ALTER TABLE billing_invoices ADD COLUMN IF NOT EXISTS month_due_date DATE;
+  ALTER TABLE billing_invoices ADD COLUMN IF NOT EXISTS paid_this_month_cents BIGINT;
+
+  -- Status rules: drafted from where a client stands in the latest report
+  -- (plan completed, this month paid, partly paid, not received) instead of
+  -- a number of days around the due date. plan_status says which.
+  ALTER TABLE billing_reminder_rules ADD COLUMN IF NOT EXISTS plan_status VARCHAR(12)
+    CHECK (plan_status IN ('completed', 'paid', 'partial', 'outstanding'));
+  DO $$
+  BEGIN
+    IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'billing_reminder_rules_trigger_check'
+                AND pg_get_constraintdef(oid) NOT LIKE '%''status''%') THEN
+      ALTER TABLE billing_reminder_rules DROP CONSTRAINT billing_reminder_rules_trigger_check;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'billing_reminder_rules_trigger_check') THEN
+      ALTER TABLE billing_reminder_rules ADD CONSTRAINT billing_reminder_rules_trigger_check
+        CHECK (trigger IN ('before_due', 'after_due', 'status'));
+    END IF;
+  END $$;
 `
 
 export async function applyBillingSchema(db) {

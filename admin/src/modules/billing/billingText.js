@@ -110,6 +110,7 @@ export function appliedSummary(applied = {}, lang = 'en') {
  * days, and "due in 3 days" set to 7 would mislead.
  */
 export function ruleLabel(rule, lang = 'en') {
+  if (rule.trigger === 'status') return tr(lang, `rule.status.${rule.planStatus}`)
   const count = rule.days
   if (rule.action === 'staff_followup') return tr(lang, 'rule.followup', { count })
   if (rule.trigger === 'before_due') {

@@ -119,6 +119,7 @@ export async function loadRules(db) {
   return (await db.query('SELECT * FROM billing_reminder_rules ORDER BY trigger DESC, days DESC')).rows.map((r) => ({
     key: r.key, label: r.label, trigger: r.trigger, days: r.days, action: r.action, templateKey: r.template_key, enabled: r.enabled,
     autopayAction: r.autopay_action || 'same', autopayTemplateKey: r.autopay_template_key ?? null,
+    planStatus: r.plan_status ?? null,
   }))
 }
 
@@ -131,7 +132,8 @@ export async function loadTemplates(db) {
 export async function saveRule(db, key, patch, { actorId, now = new Date() }) {
   const cur = (await db.query('SELECT * FROM billing_reminder_rules WHERE key = $1', [key])).rows[0]
   if (!cur) throw new ReminderError('Rule not found', 404, 'not_found')
-  const days = patch.days ?? cur.days
+  // A status rule fires on the report, not on a day: its days do not apply.
+  const days = cur.trigger === 'status' ? cur.days : (patch.days ?? cur.days)
   const enabled = patch.enabled ?? cur.enabled
   const label = patch.label ?? cur.label
   const autopayAction = patch.autopayAction ?? cur.autopay_action ?? 'same'
