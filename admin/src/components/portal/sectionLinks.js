@@ -21,6 +21,7 @@ export const SECTIONS = [
   { key: 'calls', label: 'Calls', icon: 'phone-volume', to: { name: 'Calls' }, any: ['calls.view'] },
   // Administrators only: connecting RingCentral, accounts, the activity log,
   // test forms.
+  { key: 'results', label: 'Results', icon: 'chart-line', to: { name: 'Results' }, any: ['results.view'], admin: true },
   { key: 'integrations', label: 'Integrations', icon: 'plug', to: { name: 'Integrations' }, any: ['integrations.manage'], admin: true },
   { key: 'team', label: 'Team', icon: 'users', to: { name: 'Team' }, any: ['team.manage'], admin: true },
   { key: 'activity', label: 'Activity', icon: 'clock-rotate-left', to: { name: 'Activity' }, any: ['activity.view'], admin: true },

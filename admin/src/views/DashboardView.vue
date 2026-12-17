@@ -40,8 +40,23 @@
 
         <AvatarPicker :visible="showAvatarPicker" :current="profile.avatar" @close="showAvatarPicker = false" @saved="updateProfile" />
 
+        <!-- The administrator's Home is the Results overview: what the portal
+             did this month and how it compares (modules/results/). -->
+        <section v-if="showsResults" aria-labelledby="home-results" class="mt-1">
+          <div class="flex items-center justify-between gap-3 px-1 mb-3">
+            <h2 id="home-results" class="font-ui text-[17px] font-semibold tracking-tight text-gray-900">{{ tr('home.heading') }}</h2>
+            <router-link :to="{ name: 'Results' }"
+              class="inline-flex items-center gap-1.5 text-[13px] font-semibold text-brand-navy hover:underline underline-offset-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-navy">
+              {{ tr('home.open') }}<FaIcon name="arrow-right" class="text-[11px]" />
+            </router-link>
+          </div>
+          <ResultsOverview v-if="results && !results.error" :data="results" />
+          <div v-else-if="results?.error" class="bg-white rounded-2xl ring-1 ring-gray-200"><LoadError :message="tr('load_failed')" @retry="loadResults" /></div>
+          <p v-else class="bg-white rounded-2xl ring-1 ring-gray-200 py-16 text-center text-sm text-gray-500" role="status">{{ tr('loading') }}</p>
+        </section>
+
         <!-- The two figures that need someone today. Asymmetric on purpose. -->
-        <RiseIn v-if="summaries.length" :delay="0.15" :stagger="0.12" class="grid grid-cols-1 md:grid-cols-12 gap-3 sm:gap-4">
+        <RiseIn v-if="!showsResults && summaries.length" :delay="0.15" :stagger="0.12" class="grid grid-cols-1 md:grid-cols-12 gap-3 sm:gap-4">
           <router-link v-for="s in summaries" :key="s.key" :to="s.to" :class="[s.bg, s.span]" v-glass-light
             class="group relative glass glass-interactive rounded-[24px] p-5 sm:p-6 min-h-[168px] flex flex-col justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-brand-navy">
             <div class="flex items-start justify-between gap-3">
@@ -63,7 +78,7 @@
         </RiseIn>
 
         <!-- What is waiting for me: callback reminders and new website messages. -->
-        <RiseIn v-if="canAny('calls.view', 'crm.view', 'whatsapp.view', 'sms.view')" :delay="0.25" :duration="0.45" :distance="10" class="mt-2">
+        <RiseIn v-if="!showsResults && canAny('calls.view', 'crm.view', 'whatsapp.view', 'sms.view')" :delay="0.25" :duration="0.45" :distance="10" class="mt-2">
           <MyFollowUps />
         </RiseIn>
 
@@ -122,12 +137,21 @@ import AvatarPicker from '../components/AvatarPicker.vue'
 import MyFollowUps from '../modules/reminders/MyFollowUps.vue'
 import { usePortalLang } from '../composables/usePortalLang.js'
 import { roleLabel } from '../i18n/dashboard.js'
+import { useT } from '../i18n/translator.js'
+import { RESULTS } from '../i18n/results.js'
+import LoadError from '../components/LoadError.vue'
+import ResultsOverview from '../modules/results/ResultsOverview.vue'
 
 const { adminEmail, profile, can, canAny, updateProfile } = useAuth()
 // The inbox is one place for three channels: an account with any of them has it.
 const readsInbox = computed(() => canAny('crm.view', 'whatsapp.view', 'sms.view'))
 const { get } = useApi()
 const { lang, t } = usePortalLang()
+const { t: tr } = useT(RESULTS)
+// Administrators (results.view) see what the portal did instead of today's
+// call and message figures and their follow-up list.
+const showsResults = computed(() => can('results.view'))
+const results = ref(null) // GET /api/results: this month so far
 const locale = computed(() => (lang.value === 'es' ? 'es-US' : 'en-US'))
 const showAvatarPicker = ref(false)
 const avatarSize = typeof window !== 'undefined' && window.innerWidth >= 640 ? 64 : 56
@@ -289,6 +313,12 @@ const cards = computed(() => [
     eyebrow: t('card.billing.eyebrow'), title: t('card.billing.title'),
     description: t('card.billing.description'),
   },
+  can('results.view') && {
+    key: 'results', to: { name: 'Results' }, icon: 'chart-line',
+    tile: 'bg-gray-100 text-gray-700',
+    eyebrow: t('card.admin.eyebrow'), title: t('card.results.title'),
+    description: t('card.results.description'),
+  },
   can('team.manage') && {
     key: 'team', to: { name: 'Team' }, icon: 'users',
     tile: 'bg-gray-100 text-gray-700',
@@ -333,8 +363,17 @@ const withRetry = (fn) => fn().catch(() => new Promise((r) => setTimeout(r, 4000
 // Kept alive between sections (App.vue): coming back shows the figures at
 // once and refreshes them in the background. A failed background refresh
 // keeps the figures already shown.
+function loadResults({ quiet = false } = {}) {
+  withRetry(() => get('/api/results'))
+    .then((d) => { results.value = d })
+    .catch(() => { if (!(quiet && results.value && !results.value.error)) results.value = { error: true } })
+}
 function loadFigures({ quiet = false } = {}) {
   const failed = (current) => (quiet && current && !current.error ? current : { error: true })
+  if (showsResults.value) {
+    loadResults({ quiet })
+    return
+  }
   if (showsBillingFigures.value) {
     withRetry(() => get('/api/billing/overview')).then((d) => { billing.value = d }).catch(() => { billing.value = failed(billing.value) })
   }

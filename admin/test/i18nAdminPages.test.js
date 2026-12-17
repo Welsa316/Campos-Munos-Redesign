@@ -18,6 +18,7 @@ import { INTEGRATIONS } from '../src/i18n/integrations.js'
 import { TEAM } from '../src/i18n/team.js'
 import { TEST_CHANNEL, STATUS_LABELS_ES, ACTION_LABELS_ES, NOTIFIED_ES, TEST_REASONS_ES } from '../src/i18n/testChannel.js'
 import { COMPONENTS } from '../src/i18n/components.js'
+import { RESULTS } from '../src/i18n/results.js'
 import {
   leadAutomationLines, statusWhy, flagChip, flagWhy, systemEventBits, reasonText, jobLabel,
   MESSAGE_REASONS, STOP_REASONS, STATUS_REASONS, JOB_LABELS,
@@ -31,7 +32,7 @@ import { renderVue, textOf } from './support/renderVue.js'
 import { usePortalLang } from '../src/composables/usePortalLang.js'
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), '..', 'src')
-const DICTS = { ACTIVITY, AUTOMATION, INTEGRATIONS, TEAM, TEST_CHANNEL, COMPONENTS }
+const DICTS = { ACTIVITY, AUTOMATION, INTEGRATIONS, TEAM, TEST_CHANNEL, COMPONENTS, RESULTS }
 const holes = (v) => [...new Set(JSON.stringify(v).match(/\{\w+\}/g) ?? [])].sort()
 
 for (const [name, dict] of Object.entries(DICTS)) {
