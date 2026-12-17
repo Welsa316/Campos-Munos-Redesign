@@ -4,13 +4,13 @@
        the period before. One short fade on load; nothing moves on scroll. -->
   <div class="ro-in flex flex-col gap-3 sm:gap-4">
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-3 sm:gap-4">
-      <section class="ro-card lg:col-span-2 bg-white rounded-2xl ring-1 ring-gray-200 p-4 sm:p-5 min-w-0" :aria-label="t('page.title')" style="--i: 0">
-        <ResultsChart :metrics="metrics" :buckets="data.current.buckets" :previous-buckets="data.previous.buckets" :step="data.current.step" />
+      <section :class="large ? 'sm:p-6 rounded-3xl' : 'sm:p-5 rounded-2xl'" class="ro-card lg:col-span-2 bg-white ring-1 ring-gray-200 p-4 min-w-0" :aria-label="t('page.title')" style="--i: 0">
+        <ResultsChart :metrics="metrics" :buckets="data.current.buckets" :previous-buckets="data.previous.buckets" :step="data.current.step" :tall="large" />
       </section>
 
       <div class="flex flex-col gap-3 sm:gap-4 min-w-0">
         <!-- The goal: on the theme's navigation colour, the one dark card. -->
-        <section class="ro-card glass glass-navy rounded-2xl p-5 flex flex-col" style="--i: 1" :aria-labelledby="`ro-goal-${uid}`">
+        <section :class="large ? 'p-6 sm:p-7 rounded-3xl' : 'p-5 rounded-2xl'" class="ro-card glass glass-navy flex flex-col" style="--i: 1" :aria-labelledby="`ro-goal-${uid}`">
           <div class="flex items-start justify-between gap-3">
             <h3 :id="`ro-goal-${uid}`" class="font-ui text-[13px] font-semibold text-glass-navy-ink opacity-85 flex items-center gap-1.5">
               <FaIcon name="clock" class="text-[12px]" />{{ t('goal.title') }}
@@ -19,7 +19,7 @@
               class="text-[12px] font-semibold text-glass-navy-ink opacity-85 hover:opacity-100 underline underline-offset-2 decoration-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--summary-b-text)]">{{ t('goal.change') }}</button>
           </div>
           <p class="mt-4 flex items-baseline gap-2 text-glass-navy-ink">
-            <span class="text-[44px] font-light tracking-tight leading-none tabular-nums">{{ fmt.hours(data.current.totalHours, locale) }}</span>
+            <span :class="large ? 'text-[56px] sm:text-[64px]' : 'text-[44px]'" class="font-light tracking-tight leading-none tabular-nums">{{ fmt.hours(data.current.totalHours, locale) }}</span>
             <span class="text-[15px] opacity-80">{{ t('goal.of', { goal: fmt.hours(goal.target, locale) }) }}</span>
           </p>
           <div class="mt-4 h-2 rounded-full overflow-hidden" style="background: color-mix(in srgb, var(--summary-b-text) 20%, transparent)"
@@ -32,11 +32,11 @@
           </p>
         </section>
 
-        <section class="ro-card bg-white rounded-2xl ring-1 ring-gray-200 p-5 flex-1 flex flex-col" style="--i: 2" :aria-labelledby="`ro-insight-${uid}`">
+        <section :class="large ? 'p-6 sm:p-7 rounded-3xl' : 'p-5 rounded-2xl'" class="ro-card bg-white ring-1 ring-gray-200 flex-1 flex flex-col" style="--i: 2" :aria-labelledby="`ro-insight-${uid}`">
           <h3 :id="`ro-insight-${uid}`" class="font-ui text-[13px] font-semibold text-gray-600 flex items-center gap-1.5">
             <FaIcon name="bolt" class="text-[12px] text-brand-navy" />{{ t('insight.title') }}
           </h3>
-          <p class="mt-2.5 text-[15px] leading-snug text-gray-900 font-medium">{{ insightText }}</p>
+          <p :class="large ? 'text-[17px] sm:text-[19px]' : 'text-[15px]'" class="mt-2.5 leading-snug text-gray-900 font-medium">{{ insightText }}</p>
           <p v-if="insightRow" class="mt-auto pt-3 text-[11.5px] text-gray-500">{{ t('insight.note') }}</p>
         </section>
       </div>
@@ -44,12 +44,13 @@
 
     <ul class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4" role="list">
       <li v-for="(k, i) in kpis" :key="k.key" :style="{ '--i': 3 + i }"
-        class="ro-card bg-white rounded-2xl ring-1 ring-gray-200 hover:ring-gray-300 transition-colors p-4 sm:p-5 flex flex-col min-w-0">
+        :class="large ? 'rounded-3xl p-5 sm:p-6' : 'rounded-2xl p-4 sm:p-5'"
+        class="ro-card bg-white ring-1 ring-gray-200 hover:ring-gray-300 transition-colors flex flex-col min-w-0">
         <p class="text-[12.5px] font-semibold text-gray-600 flex items-center gap-1.5">
           <FaIcon :name="k.icon" class="text-[12px] text-gray-400" />{{ k.label }}
         </p>
         <p class="mt-2.5 flex items-baseline justify-between gap-2 flex-wrap">
-          <span class="text-[30px] font-light tracking-tight leading-none text-gray-900 tabular-nums">
+          <span :class="large ? 'text-[38px] sm:text-[42px]' : 'text-[30px]'" class="font-light tracking-tight leading-none text-gray-900 tabular-nums">
             {{ k.value.main }}<span v-if="k.value.minor" class="text-[0.55em] text-gray-500 align-[0.6em]">{{ k.value.minor }}</span>
           </span>
           <DeltaBadge :delta="k.delta" :format="k.formatDelta" />
@@ -74,6 +75,8 @@ import * as fmt from './format.js'
 const props = defineProps({
   data: { type: Object, required: true },
   editable: { type: Boolean, default: false },
+  // Home: the overview is the whole page, so everything runs bigger.
+  large: { type: Boolean, default: false },
 })
 defineEmits(['edit-goal'])
 const { t, locale } = useT(RESULTS)

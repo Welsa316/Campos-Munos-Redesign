@@ -21,6 +21,7 @@ export const RESULTS = {
 
     'home.heading': 'This month so far',
     'home.open': 'Open Results',
+    'home.updating': 'Updating…',
 
     'metric.hours': 'Hours saved',
     'metric.collected': 'Collected',
@@ -154,6 +155,7 @@ export const RESULTS = {
 
     'home.heading': 'Este mes hasta hoy',
     'home.open': 'Abrir Resultados',
+    'home.updating': 'Actualizando…',
 
     'metric.hours': 'Horas ahorradas',
     'metric.collected': 'Cobrado',

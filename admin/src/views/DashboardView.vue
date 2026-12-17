@@ -5,7 +5,7 @@
     <div class="flex-1 overflow-y-auto overflow-x-hidden">
       <!-- lang: Home's words follow the language switch at the bottom left
            (components/LanguageSwitch.vue). -->
-      <div :lang="lang" class="min-h-full relative max-w-[1120px] mx-auto px-4 sm:px-8 pt-6 sm:pt-10 pb-10 flex flex-col gap-4 sm:gap-5 font-ui">
+      <div :lang="lang" :class="showsResults ? 'max-w-[1360px]' : 'max-w-[1120px]'" class="min-h-full relative mx-auto px-4 sm:px-8 pt-6 sm:pt-10 pb-10 flex flex-col gap-4 sm:gap-5 font-ui">
         <!-- Greeting, top left, no card. The words rise in letter by letter
              (SplitText); the picture and role line settle in around them. -->
         <div class="flex items-start justify-between gap-4 px-1">
@@ -44,13 +44,16 @@
              did this month and how it compares (modules/results/). -->
         <section v-if="showsResults" aria-labelledby="home-results" class="mt-1">
           <div class="flex items-center justify-between gap-3 px-1 mb-3">
-            <h2 id="home-results" class="font-ui text-[17px] font-semibold tracking-tight text-gray-900">{{ tr('home.heading') }}</h2>
+            <h2 id="home-results" class="font-ui text-[17px] font-semibold tracking-tight text-gray-900 flex items-center gap-2.5">
+              {{ tr('home.heading') }}
+              <span role="status" class="text-[12px] font-medium text-gray-500">{{ refreshing && results && !results.error ? tr('home.updating') : '' }}</span>
+            </h2>
             <router-link :to="{ name: 'Results' }"
               class="inline-flex items-center gap-1.5 text-[13px] font-semibold text-brand-navy hover:underline underline-offset-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-navy">
               {{ tr('home.open') }}<FaIcon name="arrow-right" class="text-[11px]" />
             </router-link>
           </div>
-          <ResultsOverview v-if="results && !results.error" :data="results" />
+          <ResultsOverview v-if="results && !results.error" :data="results" large />
           <div v-else-if="results?.error" class="bg-white rounded-2xl ring-1 ring-gray-200"><LoadError :message="tr('load_failed')" @retry="loadResults" /></div>
           <p v-else class="bg-white rounded-2xl ring-1 ring-gray-200 py-16 text-center text-sm text-gray-500" role="status">{{ tr('loading') }}</p>
         </section>
@@ -83,6 +86,9 @@
         </RiseIn>
 
         <!-- Sections, side by side. -->
+        <!-- Everyone else gets their sections as cards; the administrator's
+             Home is Results alone (the rail has the sections). -->
+        <template v-if="!showsResults">
         <p class="mt-2 px-1 text-[17px] font-semibold tracking-tight text-gray-900">{{ t('goto') }}</p>
         <!-- The row always fills its width: one or two big cards, three or
              four standard, five or more compact (a short last row stretches). -->
@@ -106,6 +112,7 @@
           </TiltedCard>
         </RiseIn>
         <p v-else class="text-sm text-gray-600 bg-white rounded-3xl px-5 py-4">{{ t('cards.empty') }}</p>
+        </template>
 
         <footer class="mt-4 px-1 flex items-center gap-1.5 text-[13px] tracking-tight">
           <span class="font-semibold text-gray-800">Campos Muños Law</span>
@@ -141,6 +148,7 @@ import { useT } from '../i18n/translator.js'
 import { RESULTS } from '../i18n/results.js'
 import LoadError from '../components/LoadError.vue'
 import ResultsOverview from '../modules/results/ResultsOverview.vue'
+import { readLast, saveLast } from '../modules/results/lastSeen.js'
 
 const { adminEmail, profile, can, canAny, updateProfile } = useAuth()
 // The inbox is one place for three channels: an account with any of them has it.
@@ -151,7 +159,10 @@ const { t: tr } = useT(RESULTS)
 // Administrators (results.view) see what the portal did instead of today's
 // call and message figures and their follow-up list.
 const showsResults = computed(() => can('results.view'))
-const results = ref(null) // GET /api/results: this month so far
+// GET /api/results, this month so far. Shown at once from the last visit
+// (lastSeen.js) and refreshed behind it.
+const results = ref(showsResults.value ? readLast(adminEmail.value)?.data ?? null : null)
+const refreshing = ref(false)
 const locale = computed(() => (lang.value === 'es' ? 'es-US' : 'en-US'))
 const showAvatarPicker = ref(false)
 const avatarSize = typeof window !== 'undefined' && window.innerWidth >= 640 ? 64 : 56
@@ -313,12 +324,6 @@ const cards = computed(() => [
     eyebrow: t('card.billing.eyebrow'), title: t('card.billing.title'),
     description: t('card.billing.description'),
   },
-  can('results.view') && {
-    key: 'results', to: { name: 'Results' }, icon: 'chart-line',
-    tile: 'bg-gray-100 text-gray-700',
-    eyebrow: t('card.admin.eyebrow'), title: t('card.results.title'),
-    description: t('card.results.description'),
-  },
   can('team.manage') && {
     key: 'team', to: { name: 'Team' }, icon: 'users',
     tile: 'bg-gray-100 text-gray-700',
@@ -363,15 +368,18 @@ const withRetry = (fn) => fn().catch(() => new Promise((r) => setTimeout(r, 4000
 // Kept alive between sections (App.vue): coming back shows the figures at
 // once and refreshes them in the background. A failed background refresh
 // keeps the figures already shown.
-function loadResults({ quiet = false } = {}) {
+function loadResults() {
+  refreshing.value = true
   withRetry(() => get('/api/results'))
-    .then((d) => { results.value = d })
-    .catch(() => { if (!(quiet && results.value && !results.value.error)) results.value = { error: true } })
+    .then((d) => { results.value = d; saveLast(adminEmail.value, d) })
+    // Figures already on screen stay; only an empty Home says it failed.
+    .catch(() => { if (!(results.value && !results.value.error)) results.value = { error: true } })
+    .finally(() => { refreshing.value = false })
 }
 function loadFigures({ quiet = false } = {}) {
   const failed = (current) => (quiet && current && !current.error ? current : { error: true })
   if (showsResults.value) {
-    loadResults({ quiet })
+    loadResults()
     return
   }
   if (showsBillingFigures.value) {

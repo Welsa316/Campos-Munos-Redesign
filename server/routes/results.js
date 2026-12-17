@@ -17,10 +17,15 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/
 const validDay = (s) => DAY.test(s) && !Number.isNaN(new Date(`${s}T00:00:00Z`).getTime()) && new Date(`${s}T00:00:00Z`).toISOString().startsWith(s)
 // Ten years of days: more than the firm has, small enough to stay quick.
 const MAX_DAYS = 3660
+// An answer is reused for this long, so opening Home again, or moving between
+// Home and Results, costs nothing. Saving the minutes or the goal clears it.
+export const CACHE_MS = 60 * 1000
+const CACHE_MAX = 20
 
-export function createResultsRouter({ db = null, now = () => new Date() } = {}) {
+export function createResultsRouter({ db = null, now = () => new Date(), cacheMs = CACHE_MS } = {}) {
   const router = Router()
   const pool = () => db || getPool()
+  const cache = new Map() // 'from|to' -> { at, body }
 
   router.use(requireAuth, requireCapability('results.view'))
 
@@ -33,16 +38,22 @@ export function createResultsRouter({ db = null, now = () => new Date() } = {}) 
       if (toDay > today) toDay = today
       if (fromDay > toDay) return res.status(400).json({ error: 'The start date is after the end date', code: 'bad_range' })
       if (daysBetween(fromDay, toDay) > MAX_DAYS) return res.status(400).json({ error: 'Choose a shorter period', code: 'bad_range' })
-      const settings = await loadSettings(pool())
-      const periods = await periodsFor(pool(), { fromDay, toDay, now: at })
-      res.json({
-        today,
-        since: await firstDay(pool()),
-        lastImportAt: await lastImportAt(pool()),
-        settings,
-        current: await periodFigures(pool(), periods.current, settings),
-        previous: await periodFigures(pool(), periods.previous, settings),
-      })
+      const key = `${fromDay}|${toDay}`
+      const hit = cache.get(key)
+      if (hit && at.getTime() - hit.at < cacheMs) return res.json(hit.body)
+      const [settings, periods, since, lastImport] = await Promise.all([
+        loadSettings(pool()), periodsFor(pool(), { fromDay, toDay, now: at }), firstDay(pool()), lastImportAt(pool()),
+      ])
+      const [current, previous] = await Promise.all([
+        periodFigures(pool(), periods.current, settings),
+        periodFigures(pool(), periods.previous, settings),
+      ])
+      const body = { today, since, lastImportAt: lastImport, settings, current, previous }
+      if (cacheMs > 0) {
+        if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value)
+        cache.set(key, { at: at.getTime(), body })
+      }
+      res.json(body)
     } catch (err) {
       req.log?.error({ err }, 'results failed')
       res.status(500).json({ error: 'Could not work out the results' })
@@ -69,7 +80,9 @@ export function createResultsRouter({ db = null, now = () => new Date() } = {}) 
       return res.status(400).json({ error: `The goal must be a whole number of hours from 1 to ${MAX_GOAL_HOURS}`, code: 'bad_goal' })
     }
     try {
-      res.json({ settings: await saveSettings(pool(), { minutes, goalHours }, req.admin?.id ?? null) })
+      const settings = await saveSettings(pool(), { minutes, goalHours }, req.admin?.id ?? null)
+      cache.clear()
+      res.json({ settings })
     } catch (err) {
       req.log?.error({ err }, 'results settings failed')
       res.status(500).json({ error: 'Could not save the settings' })

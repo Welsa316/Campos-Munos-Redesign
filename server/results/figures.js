@@ -207,11 +207,17 @@ const TASK_SQL = {
  * and the minutes to the call that closed it, where a call did.
  */
 async function callFigures(db, p, buckets) {
-  const rows = (await db.query(
+  const [missedRows, afterHoursRow, firstCallRow] = await Promise.all([db.query(
     `SELECT c.started_at, c.counterpart_key = '' AS withheld, ${RETURNED_AT_SQL} AS back_at,
             EXISTS (SELECT 1 FROM rc_call_resolutions hd WHERE hd.call_key = c.call_key) AS handled
        FROM rc_calls c WHERE ${MISSED} AND c.started_at >= $1 AND c.started_at < $2`, [p.from, p.to]
-  )).rows
+  ), db.query(
+    `SELECT COUNT(*)::int AS n FROM rc_calls c
+      WHERE c.direction = 'inbound' AND NOT c.is_internal AND c.is_primary AND c.started_at >= $1 AND c.started_at < $2
+        AND NOT ${businessHoursSql('c.started_at')}
+        AND (c.classification = 'answered' OR (${UNANSWERED_SQL('c.classification')} AND NOT ${EXCLUDED_SQL}))`, [p.from, p.to]
+  ), db.query('SELECT MIN(started_at) AS at FROM rc_calls')])
+  const rows = missedRows.rows
   const missedPoints = buckets.map(() => 0)
   const calledBackPoints = buckets.map(() => 0)
   const minutes = []
@@ -229,13 +235,8 @@ async function callFigures(db, p, buckets) {
   minutes.sort((a, b) => a - b)
   const mid = minutes.length >> 1
   const median = !minutes.length ? null : minutes.length % 2 ? minutes[mid] : (minutes[mid - 1] + minutes[mid]) / 2
-  const afterHours = (await db.query(
-    `SELECT COUNT(*)::int AS n FROM rc_calls c
-      WHERE c.direction = 'inbound' AND NOT c.is_internal AND c.is_primary AND c.started_at >= $1 AND c.started_at < $2
-        AND NOT ${businessHoursSql('c.started_at')}
-        AND (c.classification = 'answered' OR (${UNANSWERED_SQL('c.classification')} AND NOT ${EXCLUDED_SQL}))`, [p.from, p.to]
-  )).rows[0].n
-  const firstCall = (await db.query('SELECT MIN(started_at) AS at FROM rc_calls')).rows[0].at
+  const afterHours = afterHoursRow.rows[0].n
+  const firstCall = firstCallRow.rows[0].at
   return {
     missed: rows.length,
     withheld,
@@ -256,23 +257,22 @@ async function callFigures(db, p, buckets) {
 
 /** WhatsApp payment reminders in the period, and what clients paid in the month after one. */
 async function reminderFigures(db, p, buckets) {
-  const r = (await db.query(
+  const [sentRes, failedRes, paidRes, sentPoints] = await Promise.all([db.query(
     `SELECT COUNT(*)::int AS sent,
             COUNT(*) FILTER (WHERE state IN ('delivered', 'read') OR delivered_at IS NOT NULL OR read_at IS NOT NULL)::int AS delivered,
             COUNT(*) FILTER (WHERE state = 'read' OR read_at IS NOT NULL)::int AS read,
             COUNT(DISTINCT client_id)::int AS clients
        FROM billing_reminders
       WHERE ${WENT_OUT} AND action = 'whatsapp' AND NOT simulated AND sent_at >= $1 AND sent_at < $2`, [p.from, p.to]
-  )).rows[0]
-  const failed = (await db.query(
+  ), db.query(
     `SELECT COUNT(*)::int AS n FROM billing_reminders
       WHERE state = 'failed' AND action = 'whatsapp' AND NOT simulated AND updated_at >= $1 AND updated_at < $2`, [p.from, p.to]
-  )).rows[0].n
+  ),
   // Money that came in on the client's invoices, on a report dated the day
   // of a reminder or in the DAYS_PAID_AFTER days after it. Each change once,
   // however many reminders came before it. A fact about timing, not a claim
   // that the reminder caused the payment.
-  const paid = (await db.query(
+  db.query(
     `WITH ${MOVES}, after_reminder AS (
        SELECT m.invoice_id, m.client_id, SUM(m.cents) AS net FROM moves m
         WHERE EXISTS (
@@ -284,13 +284,16 @@ async function reminderFigures(db, p, buckets) {
         GROUP BY 1, 2 HAVING SUM(m.cents) > 0)
      SELECT COUNT(DISTINCT client_id)::int AS clients, COUNT(*)::int AS invoices, COALESCE(SUM(net), 0)::bigint AS cents FROM after_reminder`,
     [p.from, p.to]
-  )).rows[0]
+  ), perBucket(db, TASK_SQL.payment_reminder, p, buckets)])
+  const r = sentRes.rows[0]
+  const failed = failedRes.rows[0].n
+  const paid = paidRes.rows[0]
   return {
     ...r,
     failed,
     deliveredRate: r.sent ? r.delivered / r.sent : null,
     paidAfter: { days: DAYS_PAID_AFTER, clients: paid.clients, invoices: paid.invoices, cents: Number(paid.cents) },
-    sentPoints: await perBucket(db, TASK_SQL.payment_reminder, p, buckets),
+    sentPoints,
   }
 }
 
@@ -357,16 +360,17 @@ async function collectedFigures(db, p, buckets) {
 /** Messages that reached the firm, and replies staff sent from the portal, in the period. */
 async function inboxFigures(db, p) {
   const one = async (sql) => (await db.query(sql, [p.from, p.to])).rows[0].n
-  return {
-    leads: await one(`SELECT COUNT(*)::int AS n FROM submissions s WHERE s.created_at >= $1 AND s.created_at < $2 AND ${NOT_SPAM}`),
-    whatsappIn: await one(
+  const [leads, whatsappIn, smsIn, whatsappOut, smsOut, emailOut] = await Promise.all([
+    one(`SELECT COUNT(*)::int AS n FROM submissions s WHERE s.created_at >= $1 AND s.created_at < $2 AND ${NOT_SPAM}`),
+    one(
       `SELECT COUNT(*)::int AS n FROM whatsapp_events
         WHERE kind = 'message' AND from_wa_id IS NOT NULL AND deleted_at IS NULL AND event_timestamp >= $1 AND event_timestamp < $2`),
-    smsIn: await one("SELECT COUNT(*)::int AS n FROM sms_messages WHERE direction = 'in' AND at >= $1 AND at < $2"),
-    whatsappOut: await one("SELECT COUNT(*)::int AS n FROM wa_outbound_messages WHERE NOT simulated AND status = 'sent' AND created_at >= $1 AND created_at < $2"),
-    smsOut: await one("SELECT COUNT(*)::int AS n FROM sms_messages WHERE direction = 'out' AND sent_by IS NOT NULL AND status IN ('sent', 'delivered') AND at >= $1 AND at < $2"),
-    emailOut: await one('SELECT COUNT(*)::int AS n FROM replies WHERE sent_by IS NOT NULL AND sent_at >= $1 AND sent_at < $2'),
-  }
+    one("SELECT COUNT(*)::int AS n FROM sms_messages WHERE direction = 'in' AND at >= $1 AND at < $2"),
+    one("SELECT COUNT(*)::int AS n FROM wa_outbound_messages WHERE NOT simulated AND status = 'sent' AND created_at >= $1 AND created_at < $2"),
+    one("SELECT COUNT(*)::int AS n FROM sms_messages WHERE direction = 'out' AND sent_by IS NOT NULL AND status IN ('sent', 'delivered') AND at >= $1 AND at < $2"),
+    one('SELECT COUNT(*)::int AS n FROM replies WHERE sent_by IS NOT NULL AND sent_at >= $1 AND sent_at < $2'),
+  ])
+  return { leads, whatsappIn, smsIn, whatsappOut, smsOut, emailOut }
 }
 
 /**
@@ -381,9 +385,17 @@ async function inboxFigures(db, p) {
  */
 export async function periodFigures(db, p, { minutes }) {
   const buckets = await bucketsOf(db, p)
-  const calls = await callFigures(db, p, buckets)
-  const points = {}
-  for (const t of TASKS) points[t.key] = t.key === 'missed_call' ? calls.missedPoints : await perBucket(db, TASK_SQL[t.key], p, buckets)
+  // Independent queries, all at once: the page waits for the slowest, not the sum.
+  const counted = TASKS.filter((t) => t.key !== 'missed_call')
+  const [calls, reminders, collected, inbox, ...taskPoints] = await Promise.all([
+    callFigures(db, p, buckets),
+    reminderFigures(db, p, buckets),
+    collectedFigures(db, p, buckets),
+    inboxFigures(db, p),
+    ...counted.map((t) => perBucket(db, TASK_SQL[t.key], p, buckets)),
+  ])
+  const points = { missed_call: calls.missedPoints }
+  counted.forEach((t, i) => { points[t.key] = taskPoints[i] })
   const tasks = TASKS.map((t) => {
     const count = sum(points[t.key])
     return { key: t.key, count, minutes: minutes[t.key], hours: (count * minutes[t.key]) / 60, points: points[t.key] }
@@ -396,10 +408,10 @@ export async function periodFigures(db, p, { minutes }) {
     tasks,
     totalHours: sum(tasks.map((t) => t.hours)),
     hoursPoints: buckets.map((_, i) => sum(tasks.map((t) => (t.points[i] * t.minutes) / 60))),
-    reminders: await reminderFigures(db, p, buckets),
-    collected: await collectedFigures(db, p, buckets),
+    reminders,
+    collected,
     calls,
-    inbox: await inboxFigures(db, p),
+    inbox,
   }
 }
 

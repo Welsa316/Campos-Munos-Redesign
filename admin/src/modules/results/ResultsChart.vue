@@ -135,6 +135,8 @@ const props = defineProps({
   buckets: { type: Array, required: true },
   previousBuckets: { type: Array, default: () => [] },
   step: { type: String, default: 'day' },
+  // Taller plot (Home, where the chart is the page).
+  tall: { type: Boolean, default: false },
 })
 const { t, locale } = useT(RESULTS)
 const uid = Math.random().toString(36).slice(2, 8)
@@ -160,7 +162,7 @@ const typeKeys = (e) => roving(e, TYPES.length, TYPES.findIndex((k) => k.key ===
 // --- geometry ---------------------------------------------------------------------
 const plot = ref(null)
 const width = ref(0)
-const H = computed(() => (width.value && width.value < 480 ? 190 : 240))
+const H = computed(() => (width.value && width.value < 480 ? (props.tall ? 220 : 190) : props.tall ? 340 : 240))
 const PAD = { l: 48, r: 12, t: 14, b: 26 }
 let ro = null
 onMounted(() => {
