@@ -68,6 +68,9 @@ export const routes = [
   { path: '/team', name: 'Team', component: () => import('../modules/team/TeamView.vue'),
     meta: { requiresAuth: true, module: 'team', capability: 'team.manage', title: 'Team' } },
 
+  // Results: what the portal did on its own and the staff time it saved. Administrators only.
+  { path: '/results', name: 'Results', component: () => import('../modules/results/ResultsView.vue'),
+    meta: { requiresAuth: true, module: 'results', capability: 'results.view', title: 'Results' } },
   // Activity log: who changed what, and when. Administrators only.
   { path: '/activity', name: 'Activity', component: () => import('../modules/activity/ActivityView.vue'),
     meta: { requiresAuth: true, module: 'activity', capability: 'activity.view', title: 'Activity' } },

@@ -487,10 +487,16 @@ const DEALT_WITH_SQL = (since = null) => {
 
 // A missed call or voicemail counts as returned once the firm called that
 // number back, or the person called again and got through.
+// A later call that closes a missed one: the firm called the number, or
+// answered when it called again. RETURNED_SQL asks whether there is one;
+// RETURNED_AT_SQL (the Results page) when the first one was. One condition
+// for both, so they cannot drift apart.
+const RETURNED_WHERE = `r.counterpart_key = c.counterpart_key AND r.started_at > c.started_at AND NOT r.is_internal AND r.is_primary
+     AND (r.direction = 'outbound' OR r.classification = 'answered')`
 const RETURNED_SQL = `EXISTS (
   SELECT 1 FROM rc_calls r
-   WHERE r.counterpart_key = c.counterpart_key AND r.started_at > c.started_at AND NOT r.is_internal AND r.is_primary
-     AND (r.direction = 'outbound' OR r.classification = 'answered'))`
+   WHERE ${RETURNED_WHERE})`
+export const RETURNED_AT_SQL = `(SELECT MIN(r.started_at) FROM rc_calls r WHERE ${RETURNED_WHERE})`
 
 // Staff marked it as needing no callback, on its own or by its number
 // (callExclusions.js). It stays in the log but leaves every missed count.
