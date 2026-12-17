@@ -24,7 +24,7 @@ export const SECTIONS = {
 export const UPDATES = [
   {
     id: 'results-page',
-    at: '2026-12-17T18:00:00Z',
+    at: '2026-12-17T10:05:00Z',
     section: 'admin',
     any: ['results.view'],
     title: 'Results: what the portal saved, collected and caught',
