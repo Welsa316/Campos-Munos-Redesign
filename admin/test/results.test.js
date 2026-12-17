@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 // The Results page's rules for wording and comparing figures
 // (src/modules/results/format.js): when a change reads as a percent and when
 // as the plain difference, which way is good news, the goal a period is
@@ -92,8 +93,47 @@ test('Home leads with Results for the administrator only; staff keep their figur
   assert.match(admin, /id="home-results"/)
   assert.match(admin, /Open Results/)
   assert.doesNotMatch(admin, /glass-rose/, 'no missed-calls card')
+  assert.doesNotMatch(admin, />\s*Go to\s*</, 'no section cards on the administrator\'s Home')
+  assert.doesNotMatch(admin, /Who called, who answered/, 'no Call log card')
   const desk = await as('front_desk')
   assert.doesNotMatch(desk, /id="home-results"/)
   assert.match(desk, /glass-rose/, 'the missed-calls card stays')
   assert.doesNotMatch(desk, /Open Results/)
+  assert.match(desk, />\s*Go to\s*</, 'staff keep their section cards')
+})
+
+// Opening Home shows the figures from the last visit at once (no waiting on
+// the server), for that account only, and sign-out leaves none behind.
+test('Home shows the last figures straight away, per account; sign-out forgets them', async () => {
+  const mem = new Map()
+  globalThis.localStorage = {
+    getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k),
+    key: (i) => [...mem.keys()][i] ?? null, get length() { return mem.size },
+  }
+  try {
+    const sample = JSON.parse(readFileSync(new URL('./fixtures/results.sample.json', import.meta.url), 'utf8'))
+    const { saveLast, readLast, forgetAll } = await import('../src/modules/results/lastSeen.js')
+    const { renderVue } = await import('./support/renderVue.js')
+    const { useAuth } = await import('../src/composables/useAuth.js')
+    const { resolveCapabilities } = await import('../../server/auth/capabilities.js')
+    const { updateProfile } = useAuth()
+    const caps = [...resolveCapabilities({ role: 'admin' })]
+
+    updateProfile({ email: 'boss@localhost.test', role: 'admin', capabilities: caps })
+    const cold = await renderVue('views/DashboardView.vue')
+    assert.match(cold, /Working out the results/, 'nothing saved yet: it waits')
+
+    saveLast('boss@localhost.test', sample)
+    const warm = await renderVue('views/DashboardView.vue')
+    assert.doesNotMatch(warm, /Working out the results/)
+    assert.match(warm, /Missed calls returned/, 'the saved figures are on screen before any answer')
+
+    updateProfile({ email: 'other@localhost.test', role: 'admin', capabilities: caps })
+    assert.match(await renderVue('views/DashboardView.vue'), /Working out the results/, 'another account does not see them')
+
+    forgetAll()
+    assert.equal(readLast('boss@localhost.test'), null)
+  } finally {
+    delete globalThis.localStorage
+  }
 })

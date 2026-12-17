@@ -3,6 +3,7 @@ import { rawFetch } from './useApi.js'
 import { sessionExpired } from './appStatus.js'
 import { toast } from './useToast.js'
 import { signOutReached } from '../utils/session.js'
+import { forgetAll as forgetResults } from '../modules/results/lastSeen.js'
 import { applyTheme, cacheTheme, DEFAULT_THEME } from '../data/themes.js'
 import { DEFAULT_TEXT_SIZE, textSizeFor } from '../data/textSizes.js'
 
@@ -47,6 +48,8 @@ function clearProfile() {
   // Signed out (or someone else signing in on this computer): back to Classic.
   applyTheme(DEFAULT_THEME)
   cacheTheme(null)
+  // Nobody's figures stay on a computer after sign-out.
+  forgetResults()
 }
 
 /**
