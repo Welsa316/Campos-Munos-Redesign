@@ -23,6 +23,19 @@ export const SECTIONS = {
 
 export const UPDATES = [
   {
+    id: 'results-page',
+    at: '2026-12-17T18:00:00Z',
+    section: 'admin',
+    any: ['results.view'],
+    title: 'Results: what the portal saved, collected and caught',
+    summary: 'A new Results page, also your Home, shows the staff time the portal saved, the money the reports say came in, and how missed calls were returned, each against the period before.',
+    points: [
+      'Hours saved are each task the portal did times the minutes it would take by hand. Set the minutes and the monthly goal (20 hours to start) at the bottom of the page.',
+      'Money collected comes from what changed between imported Payment Plan Reports, dated by the report, so it fills in as reports come in.',
+      'Missed calls are split into returned by a call, marked handled, and still waiting. Only real return calls count toward the call-back rate.',
+    ],
+  },
+  {
     id: 'reminders-autopay-retainer',
     at: '2026-12-17T06:29:00Z',
     section: 'billing',
