@@ -594,6 +594,33 @@ test('reminder settings, rules and templates keep only known, typed values', { s
     await db.query("UPDATE billing_message_templates SET meta_approved = FALSE, updated_by = NULL WHERE key = 'payment_received'")
   })
 
+  await t.test('the firm\'s superseded autopay wording is replaced on deploy, even once saved and approved; other text is not', async () => {
+    const { seedReminderDefaults, DEFAULT_TEMPLATES, RETIRED_WORDING } = await import('./reminderModel.js')
+    const adminId = (await db.query("SELECT id FROM admin_users WHERE role = 'admin' LIMIT 1")).rows[0].id
+    const fresh = DEFAULT_TEMPLATES.find((x) => x.key === 'payment_autopay_reminder').languages
+    const old = RETIRED_WORDING.payment_autopay_reminder
+    const stored = async () => (await db.query("SELECT languages, meta_approved, updated_by FROM billing_message_templates WHERE key = 'payment_autopay_reminder'")).rows[0]
+
+    await db.query("UPDATE billing_message_templates SET languages = $1, meta_approved = TRUE, updated_by = $2 WHERE key = 'payment_autopay_reminder'",
+      [JSON.stringify({ es: { code: 'es', body: old.es[0] }, en: { code: 'en', body: old.en[0] } }), adminId])
+    await seedReminderDefaults(db)
+    let s = await stored()
+    assert.equal(s.languages.es.body, fresh.es.body)
+    assert.equal(s.languages.en.body, fresh.en.body)
+    assert.match(s.languages.en.body, /unless otherwise stated in your retainer/)
+    assert.equal(s.meta_approved, true, 'the approval tick is theirs to change')
+    assert.equal(s.languages.es.code, 'es')
+
+    const mine = 'Texto propio del personal con {{1}}.'
+    await db.query("UPDATE billing_message_templates SET languages = jsonb_set(languages, '{es,body}', to_jsonb($1::text)) WHERE key = 'payment_autopay_reminder'", [mine])
+    await seedReminderDefaults(db)
+    s = await stored()
+    assert.equal(s.languages.es.body, mine, 'wording staff wrote themselves is never replaced')
+
+    await db.query('UPDATE billing_message_templates SET meta_approved = FALSE, updated_by = NULL')
+    await seedReminderDefaults(db)
+  })
+
   await t.test('an English template set up as en_US becomes en on deploy, even once approved, and keeps its wording', async () => {
     const { seedReminderDefaults } = await import('./reminderModel.js')
     const adminId = (await db.query("SELECT id FROM admin_users WHERE role = 'admin' LIMIT 1")).rows[0].id
@@ -649,7 +676,7 @@ test('autopay: the report decides which reminder each client gets', { skip: SKIP
     const ap1 = await draftOf('AP-1')
     const ap2 = await draftOf('AP-2')
     assert.equal(ap1.template_key, 'payment_autopay_reminder')
-    assert.match(ap1.preview, /se procesará automáticamente el 15 de diciembre de 2026\./)
+    assert.match(ap1.preview, /se procesará automáticamente el 15 de diciembre de 2026, a menos que se indique lo contrario en su contrato de representación \(retainer\)\./)
     assert.equal(ap2.template_key, 'payment_due_soon')
     assert.match(ap2.preview, /Le enviamos un enlace de pago/)
     const listed = (await call('GET', '/api/billing/reminders?state=drafts')).json.reminders
