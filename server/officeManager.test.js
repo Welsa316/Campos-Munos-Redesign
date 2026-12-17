@@ -29,7 +29,7 @@ const migrate = () => execFileSync(process.execPath, [join(__dirname, 'db', 'mig
 // Since then: billing.reconcile, billing.sync and monday.configure went with
 // monday.com, when the eImmigration report became the only source.
 const BEFORE = {
-  admin: ['activity.view', 'billing.configure', 'billing.import', 'billing.reminders', 'billing.status', 'billing.view', 'calls.clear', 'calls.exclude', 'calls.place', 'calls.view', 'crm.export', 'crm.manage', 'crm.view', 'forms.test', 'integrations.manage', 'integrations.view', 'sms.manage', 'sms.send', 'sms.view', 'team.manage', 'whatsapp.contacts', 'whatsapp.delete', 'whatsapp.manage', 'whatsapp.send', 'whatsapp.view'],
+  admin: ['activity.view', 'billing.configure', 'billing.import', 'billing.reminders', 'billing.status', 'billing.view', 'calls.clear', 'calls.exclude', 'calls.place', 'calls.view', 'crm.export', 'crm.manage', 'crm.view', 'forms.test', 'integrations.manage', 'integrations.view', 'results.view', 'sms.manage', 'sms.send', 'sms.view', 'team.manage', 'whatsapp.contacts', 'whatsapp.delete', 'whatsapp.manage', 'whatsapp.send', 'whatsapp.view'],
   staff: ['billing.status', 'billing.view', 'crm.export', 'crm.manage', 'crm.view'],
   front_desk: ['billing.status', 'calls.exclude', 'calls.place', 'calls.view', 'crm.export', 'crm.manage', 'crm.view', 'sms.manage', 'sms.send', 'sms.view', 'whatsapp.contacts', 'whatsapp.delete', 'whatsapp.manage', 'whatsapp.send', 'whatsapp.view'],
   receptionist: ['calls.exclude', 'calls.place', 'calls.view', 'crm.view', 'sms.manage', 'sms.send', 'sms.view', 'whatsapp.delete', 'whatsapp.manage', 'whatsapp.send', 'whatsapp.view'],

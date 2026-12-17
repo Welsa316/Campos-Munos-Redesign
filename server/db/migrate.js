@@ -17,6 +17,7 @@ import { applyTestChannelSchema } from './testChannelSchema.js'
 import { applyRemindersSchema } from './remindersSchema.js'
 import { applyAutomationSchema } from './automationSchema.js'
 import { applyDigestSchema } from './digestSchema.js'
+import { applyResultsSchema } from './resultsSchema.js'
 import { applyColorsSchema } from './colorsSchema.js'
 import { applySmsSchema } from './smsSchema.js'
 import { applyContactNamesSchema } from './contactNamesSchema.js'
@@ -218,6 +219,8 @@ async function migrate() {
     await applyContactNamesSchema(client)
     // The weekly digest's record of what was sent (db/digestSchema.js).
     await applyDigestSchema(client)
+    // The Results page's settings (db/resultsSchema.js). Needs admin_users.
+    await applyResultsSchema(client)
     logger.info('Migration complete — tables created.')
   } finally {
     client.release()

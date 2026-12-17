@@ -63,6 +63,13 @@ export const ACTIONS = {
 
   // The weekly digest (administrator): only the test send changes anything
   'POST /api/digest/test': { key: 'digest.test_sent', label: 'Sent themselves a test of the weekly digest' },
+  // Results (administrator): the minutes each task is counted at, and the monthly goal
+  'PUT /api/results/settings': { key: 'results.settings_changed', label: 'Changed how the Results page counts time saved',
+    details: (req) => ({
+      // The log keeps plain values only: the tasks as one line of text.
+      tasks: body(req).minutes && typeof body(req).minutes === 'object' ? Object.keys(body(req).minutes).slice(0, 20).join(', ') : undefined,
+      goalHours: Number.isInteger(body(req).goalHours) ? body(req).goalHours : undefined,
+    }) },
 
   // Test channel (administrator only): test forms kept out of the inbox
   'POST /api/test-channel/link': { key: 'test_channel.link', label: 'Made a test link for the website forms' },

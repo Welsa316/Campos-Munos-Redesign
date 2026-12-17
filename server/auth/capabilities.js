@@ -38,12 +38,13 @@ export const CAPABILITIES = {
   'calls.clear': 'Calls: mark every open call in Needs attention as handled at once (for example after fixing the phone system’s routing)',
   'team.manage': 'Team: create accounts, change roles and single permissions, revoke or restore access, sign people out, reset passwords',
   'forms.test': 'Test channel: send test forms through the website that skip the inbox, lead counts and staff notifications',
+  'results.view': 'Results: what the portal did on its own and the staff time it saved, and the minutes each task is counted at',
 }
 
 // Held by the admin role and nobody else: no other role includes them and a
 // per-account grant of one is ignored, so the only way to hold one is to be
 // an administrator.
-export const ADMIN_ONLY = Object.freeze(['integrations.view', 'integrations.manage', 'activity.view', 'team.manage', 'calls.clear', 'forms.test'])
+export const ADMIN_ONLY = Object.freeze(['integrations.view', 'integrations.manage', 'activity.view', 'team.manage', 'calls.clear', 'forms.test', 'results.view'])
 
 export const ALL_CAPABILITIES = Object.freeze(Object.keys(CAPABILITIES))
 
