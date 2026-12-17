@@ -279,12 +279,17 @@ export function normalizeRows(table, mapping, { reportType, reportDate = null, d
     let nextInstallmentDate = installmentDay === null ? date('nextInstallmentDate') : null
     const day = installmentDay ?? (nextInstallmentDate === null ? dueDay : null)
     let installmentFromDay = false
+    // This month's installment date, kept even when a covered month moves
+    // nextInstallmentDate on: the status messages (paid, partial, not
+    // received) are about this month's installment, and quote its date.
+    let monthDueDate = null
     if (day !== null) {
       if (!resolvedReportDate) {
         const key = installmentDay !== null ? 'nextInstallmentDate' : 'dueDate'
         issue(key, 'day_needs_report_date', 'error', `"${cell(row, key)}" is a day of the month: enter the report date so it can be read as a date.`)
       } else {
         nextInstallmentDate = dayInMonth(resolvedReportDate, day)
+        monthDueDate = nextInstallmentDate
         installmentFromDay = true
       }
     }
@@ -358,6 +363,10 @@ export function normalizeRows(table, mapping, { reportType, reportDate = null, d
       nextInstallmentDate,
       nextInstallmentCents,
       installmentFromDay,
+      // Only a monthly payment-plan report (a day of the month and a "Paid
+      // This Month" column) says how this month stands; anything else null.
+      monthDueDate: installmentFromDay ? monthDueDate : null,
+      paidThisMonthCents: installmentFromDay ? paidThisMonthCents : null,
       autopay,
       lastPaymentDate,
       currency: cur.currency,

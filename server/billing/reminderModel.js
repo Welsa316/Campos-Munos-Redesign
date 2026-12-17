@@ -38,8 +38,10 @@ export const TRANSITIONS = {
  * @typedef {Object} ReminderRule
  * @property {string} key            stable id, e.g. 'due_in_3'
  * @property {string} label          for staff
- * @property {'before_due'|'after_due'} trigger
- * @property {number} days           0..60; before_due 1 = due tomorrow
+ * @property {'before_due'|'after_due'|'status'} trigger
+ * @property {number} days           0..60; before_due 1 = due tomorrow; unused by 'status'
+ * @property {'completed'|'paid'|'partial'|'outstanding'|null} planStatus  a 'status' rule's
+ *           client status in the latest monthly payment-plan report (reminders.js planStatus)
  * @property {'whatsapp'|'staff_followup'} action  staff_followup creates no message, only a task
  * @property {string|null} templateKey
  * @property {boolean} enabled
@@ -53,12 +55,21 @@ export const TRANSITIONS = {
 const AUTOPAY_REMINDER = { autopayAction: 'template', autopayTemplateKey: 'payment_autopay_reminder' }
 const AUTOPAY_SAME = { autopayAction: 'same', autopayTemplateKey: null }
 export const AUTOPAY_ACTIONS = ['same', 'template', 'skip']
+export const PLAN_STATUSES = ['completed', 'paid', 'partial', 'outstanding']
+// Status rules: one draft per client as soon as a monthly payment-plan report
+// shows where they stand, with the firm's messages 6, 3, 4 and 5 (plan
+// completed, payment received, partial payment, payment not received).
+const STATUS_RULE = { trigger: 'status', days: 0, action: 'whatsapp', enabled: false, ...AUTOPAY_SAME }
 export const DEFAULT_RULES = [
   { key: 'due_in_3', label: 'Payment due in 3 days', trigger: 'before_due', days: 3, action: 'whatsapp', templateKey: 'payment_due_soon', enabled: false, ...AUTOPAY_REMINDER },
   { key: 'due_tomorrow', label: 'Payment due tomorrow', trigger: 'before_due', days: 1, action: 'whatsapp', templateKey: 'payment_due_soon', enabled: false, ...AUTOPAY_REMINDER },
   { key: 'overdue_3', label: 'Overdue by 3 days', trigger: 'after_due', days: 3, action: 'whatsapp', templateKey: 'payment_overdue', enabled: false, ...AUTOPAY_SAME },
   { key: 'overdue_7', label: 'Overdue by 7 days', trigger: 'after_due', days: 7, action: 'whatsapp', templateKey: 'payment_overdue', enabled: false, ...AUTOPAY_SAME },
   { key: 'followup_14', label: 'Staff follow-up: overdue 14 days', trigger: 'after_due', days: 14, action: 'staff_followup', templateKey: null, enabled: false, ...AUTOPAY_SAME },
+  { key: 'status_completed', label: 'Payment plan completed', planStatus: 'completed', templateKey: 'payment_plan_completed', ...STATUS_RULE },
+  { key: 'status_paid', label: 'Monthly payment received', planStatus: 'paid', templateKey: 'payment_received', ...STATUS_RULE },
+  { key: 'status_partial', label: 'Monthly payment partly paid', planStatus: 'partial', templateKey: 'payment_partial', ...STATUS_RULE },
+  { key: 'status_outstanding', label: 'Monthly payment not received', planStatus: 'outstanding', templateKey: 'payment_overdue', ...STATUS_RULE },
 ]
 
 /**
@@ -315,6 +326,7 @@ export const CANCEL_REASONS = {
   expired: 'Not approved before the due date it was about',
   number_changed: 'The client\u2019s WhatsApp number changed',
   autopay_changed: 'The client\u2019s autopay changed, so this is no longer the right message',
+  status_changed: 'A newer report shows the client in a different status',
 }
 
 /**
@@ -345,7 +357,7 @@ export const obligationKey = (externalInvoiceId, dueDate) => `${externalInvoiceI
  */
 
 export default {
-  REMINDER_STATES, PENDING_STATES, TRANSITIONS, DEFAULT_RULES, DEFAULT_TEMPLATES, AUTOPAY_ACTIONS,
+  REMINDER_STATES, PENDING_STATES, TRANSITIONS, DEFAULT_RULES, DEFAULT_TEMPLATES, AUTOPAY_ACTIONS, PLAN_STATUSES,
   SUPPRESSION_REASONS, CANCEL_REASONS, obligationKey,
 }
 
@@ -356,9 +368,9 @@ export default {
 export async function seedReminderDefaults(db) {
   for (const r of DEFAULT_RULES) {
     await db.query(
-      `INSERT INTO billing_reminder_rules (key, label, trigger, days, action, template_key, enabled, autopay_action, autopay_template_key)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (key) DO NOTHING`,
-      [r.key, r.label, r.trigger, r.days, r.action, r.templateKey, r.enabled, r.autopayAction, r.autopayTemplateKey]
+      `INSERT INTO billing_reminder_rules (key, label, trigger, days, action, template_key, enabled, autopay_action, autopay_template_key, plan_status)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT (key) DO NOTHING`,
+      [r.key, r.label, r.trigger, r.days, r.action, r.templateKey, r.enabled, r.autopayAction, r.autopayTemplateKey, r.planStatus ?? null]
     )
   }
   // A template nobody has touched follows the wording here. Once staff save

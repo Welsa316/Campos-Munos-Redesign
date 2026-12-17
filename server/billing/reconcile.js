@@ -86,6 +86,8 @@ export function toInvoiceRecord(inv, { asOfDate, reportDate }) {
     reviewReason: s.reviewReason,
     paymentPlanText: inv.paymentPlanText ?? null,
     autopay: inv.autopay ?? null,
+    monthDueDate: inv.monthDueDate ?? null,
+    paidThisMonthCents: inv.paidThisMonthCents ?? null,
     nextInstallmentDate: inv.nextInstallmentDate ?? null,
     nextInstallmentCents: inv.nextInstallmentCents ?? null,
     lastPaymentDate: inv.lastPaymentDate ?? null,
@@ -98,6 +100,7 @@ const COMPARED = [
   'externalClientId', 'clientName', 'invoiceDate', 'dueDate', 'totalCents', 'paidCents',
   'balanceCents', 'balanceSource', 'currency', 'sourceStatus', 'status', 'reviewReason',
   'paymentPlanText', 'nextInstallmentDate', 'nextInstallmentCents', 'lastPaymentDate', 'autopay',
+  'monthDueDate', 'paidThisMonthCents',
 ]
 
 // Which stored fields come from which report column. A field whose column
@@ -144,6 +147,10 @@ export function mergeWithExisting(existing, inv, mappedFields) {
     if (!present.has('nextInstallmentDate') && !inv.installmentFromDay) merged.nextInstallmentDate = null
     if (!present.has('nextInstallmentAmount')) merged.nextInstallmentCents = null
   }
+  // How this month stands is never carried over from an earlier report: last
+  // month's "paid this month" says nothing about this one.
+  merged.monthDueDate = inv.monthDueDate ?? null
+  merged.paidThisMonthCents = inv.paidThisMonthCents ?? null
   if (!present.has('invoiceStatus')) {
     merged.sourceStatus = existing.sourceStatus ?? null
     merged.statusHint = null

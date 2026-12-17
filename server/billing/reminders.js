@@ -81,6 +81,53 @@ function onPaymentPlan(invoice) {
   return Boolean(invoice.paymentPlanText) || invoice.nextInstallmentDate != null
 }
 
+/**
+ * Where a client stands this month, by the latest monthly payment-plan report
+ * (the firm's own statuses on that report):
+ *   completed    nothing left to pay
+ *   paid         paid this month's installment in full
+ *   partial      paid part of it, and the due date had passed on the report's date
+ *   outstanding  paid nothing, and the due date had passed on the report's date
+ * null otherwise: still pending (due date not reached), or not from such a
+ * report (no "Paid This Month" or due day), or nothing reliable to go on.
+ * Judged on the report's date, not today's: the report is the evidence, and
+ * it says nothing about payments made since.
+ */
+export function planStatus(invoice) {
+  if (invoice.paidThisMonthCents == null || !invoice.monthDueDate || !invoice.reportDate) return null
+  if (invoice.status === 'paid' && invoice.balanceCents === 0) return 'completed'
+  if (!['unpaid', 'partial', 'overdue'].includes(invoice.status) || !(invoice.balanceCents > 0)) return null
+  const installment = invoice.nextInstallmentCents
+  if (installment == null || installment <= 0) return null
+  if (invoice.paidThisMonthCents >= installment) return 'paid'
+  if (invoice.monthDueDate >= invoice.reportDate) return null
+  return invoice.paidThisMonthCents > 0 ? 'partial' : 'outstanding'
+}
+
+/**
+ * What a status message is about: this month's installment ('3354@2026-12'),
+ * or for a completed plan the plan itself ('3354@plan'), so a client is
+ * thanked for finishing once, however many reports still list them.
+ */
+export function statusObligationKey(invoice, status) {
+  return obligationKey(invoice.externalInvoiceId, status === 'completed' ? 'plan' : invoice.monthDueDate.slice(0, 7))
+}
+
+/** '3354|2026-12' from '3354@2026-12' or '3354@2026-12-15'; null for '3354@plan'. */
+function installmentOf(key) {
+  const at = String(key ?? '').lastIndexOf('@')
+  const month = String(key).slice(at + 1, at + 8)
+  return at > 0 && /^\d{4}-\d{2}$/.test(month) ? `${String(key).slice(0, at)}|${month}` : null
+}
+
+/**
+ * Rules that tell a client this month's payment did not (fully) arrive. A
+ * client gets that from one kind of rule per installment: the status message
+ * the report prompted, or the date-based overdue messages, not both.
+ */
+const isStatusNotReceived = (rule) => rule.trigger === 'status' && (rule.planStatus === 'outstanding' || rule.planStatus === 'partial')
+const isDateNotReceived = (rule) => rule.trigger === 'after_due' && rule.action === 'whatsapp'
+
 const MONTHS_ES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
 const MONTHS_EN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 
@@ -187,6 +234,12 @@ function isLaterStage(later, earlier) {
  * report is the only source: no other system has to know the client.
  * no_due_date is reported once per open invoice (ruleKey null), because
  * without a due date no rule has a day.
+ * Status rules (trigger 'status') ignore the day: each fires once per client
+ * and installment when planStatus matches its planStatus, with the
+ * not_in_latest_report, stale and messaging checks above. A client gets one
+ * "not received" message per installment, from a status rule or from the
+ * after_due WhatsApp rules, whichever came first (already_handled, with a
+ * "covered by" detail, for the other).
  * A status that does not fit the trigger (after_due needs 'overdue',
  * before_due needs 'unpaid'/'partial') produces nothing and no entry: it is
  * not a reminder that "would have been due today".
@@ -205,12 +258,73 @@ export function evaluateReminders({ invoices, contacts, rules, existing = [], to
     existingRulesByObligation.get(r.obligationKey).push(rule)
   }
   const staleBefore = addDays(today, -staleAfterDays)
+  // Installments that already have a "not received" message of each kind
+  // (one nobody cancelled), so the other kind does not repeat it.
+  const notReceived = { status: new Map(), date: new Map() }
+  for (const r of existing) {
+    const rule = rulesByKey.get(r.ruleKey)
+    const inst = installmentOf(r.obligationKey)
+    if (!rule || !inst || r.state === 'cancelled') continue
+    if (isStatusNotReceived(rule)) notReceived.status.set(inst, rule.key)
+    else if (isDateNotReceived(rule)) notReceived.date.set(inst, rule.key)
+  }
+  const statusRules = rules.filter((r) => r.trigger === 'status')
+  const dateRules = rules.filter((r) => r.trigger !== 'status')
 
   const candidates = []
   const suppressed = []
 
   for (const inv of invoices) {
     const base = { invoiceId: inv.id, externalInvoiceId: inv.externalInvoiceId, clientId: inv.clientId }
+
+    // Status rules first: one message per status per installment, as soon as
+    // the report shows it, whatever the day.
+    const standing = planStatus(inv)
+    for (const rule of standing ? statusRules : []) {
+      if (rule.planStatus !== standing) continue
+      const key = statusObligationKey(inv, standing)
+      const inst = installmentOf(key)
+      const contact = contacts.get(inv.clientId) || null
+      let reason = null
+      let detail
+      if (!rule.enabled) reason = 'rule_disabled'
+      else if (inv.notInLatestReport) reason = 'not_in_latest_report'
+      else if (inv.reportDate < staleBefore) reason = 'stale'
+      else if (!contact || !normalizePhone(contact.phone)) reason = 'no_contact'
+      else if (isOptedOut(contact)) reason = 'opted_out'
+      else if (!hasConsent(contact, firmConsent)) reason = 'no_opt_in'
+      else if (templateFor(rule, inv) === null) reason = 'autopay'
+      else if (handled.has(`${key}|${rule.key}`)) reason = 'already_handled'
+      else if (isStatusNotReceived(rule) && inst && notReceived.date.has(inst)) {
+        reason = 'already_handled'
+        detail = `covered by ${notReceived.date.get(inst)}`
+      }
+      if (reason) {
+        suppressed.push({ ...base, obligationKey: key, ruleKey: rule.key, reason, ...(detail ? { detail } : {}) })
+        continue
+      }
+      if (isStatusNotReceived(rule) && inst) notReceived.status.set(inst, rule.key)
+      const language = languageOf(contact)
+      const amount = standing === 'completed' ? null : amountDueCents(inv)
+      candidates.push({
+        ...base,
+        obligationKey: key,
+        ruleKey: rule.key,
+        action: 'whatsapp',
+        templateKey: templateFor(rule, inv),
+        language,
+        // This month's installment date: the {{1}} of any message that quotes one.
+        dueDate: inv.monthDueDate,
+        balanceCents: inv.balanceCents,
+        consentBasis: consentBasisOf(contact, firmConsent),
+        params: {
+          clientFirstName: contact.firstName ? String(contact.firstName).trim() || null : null,
+          amountDue: amount ? formatCents(amount) : null,
+          dueDate: formatDueDate(inv.monthDueDate, language),
+        },
+      })
+    }
+
     const due = relevantDueDate(inv)
     const open = inv.status !== 'void' && inv.status !== 'paid' && inv.status !== 'needs_review' && inv.balanceCents > 0
 
@@ -224,7 +338,7 @@ export function evaluateReminders({ invoices, contacts, rules, existing = [], to
     const contact = contacts.get(inv.clientId) || null
     const firing = []
 
-    for (const rule of rules) {
+    for (const rule of dateRules) {
       if (!inWindow(rule, due, today)) continue
       const messaging = rule.action !== 'staff_followup'
       let reason = null
@@ -243,6 +357,10 @@ export function evaluateReminders({ invoices, contacts, rules, existing = [], to
       else if (messaging && !hasConsent(contact, firmConsent)) reason = 'no_opt_in'
       else if (messaging && templateFor(rule, inv) === null) reason = 'autopay'
       else if (handled.has(`${key}|${rule.key}`)) reason = 'already_handled'
+      else if (isDateNotReceived(rule) && notReceived.status.has(installmentOf(key))) {
+        suppressed.push({ ...base, obligationKey: key, ruleKey: rule.key, reason: 'already_handled', detail: `covered by ${notReceived.status.get(installmentOf(key))}` })
+        continue
+      }
       else {
         const later = (existingRulesByObligation.get(key) || []).find((r) => isLaterStage(r, rule))
         if (later) {
@@ -337,6 +455,7 @@ export function renderMessage(template, language, params) {
  */
 export function cancellationReason(reminder, invoice, contact, { today, staleAfterDays = 10, firmConsent = null, rule = null } = {}) {
   if (!PENDING_STATES.includes(reminder.state)) return null
+  if (rule?.trigger === 'status') return statusCancellationReason(reminder, invoice, contact, rule, { today, staleAfterDays, firmConsent })
   let reason = null
   if (!invoice || invoice.status === 'void') reason = 'void'
   else if (invoice.status === 'needs_review') reason = 'needs_review'
@@ -348,6 +467,28 @@ export function cancellationReason(reminder, invoice, contact, { today, staleAft
   // Drafted before the client's autopay (or the rule's autopay setting)
   // changed: the message it holds is no longer the one they should get.
   else if (rule && reminder.templateKey && templateFor(rule, invoice) !== reminder.templateKey) reason = 'autopay_changed'
+  if (reason && !(reason in CANCEL_REASONS)) throw new Error(`Unknown cancel reason ${reason}`)
+  return reason
+}
+
+/**
+ * cancellationReason for a status message. It stands while the latest report
+ * still shows the client in the status it was drafted for, for the same
+ * installment. A paid or finished plan is no reason to cancel a thank-you,
+ * only a "not received" one (settled); any other move is status_changed.
+ */
+function statusCancellationReason(reminder, invoice, contact, rule, { today, staleAfterDays, firmConsent }) {
+  let reason = null
+  if (!invoice || invoice.status === 'void') reason = 'void'
+  else if (invoice.status === 'needs_review') reason = 'needs_review'
+  else {
+    const now = planStatus(invoice)
+    if (now !== rule.planStatus || reminder.obligationKey !== statusObligationKey(invoice, now)) {
+      reason = (now === 'paid' || now === 'completed') && isStatusNotReceived(rule) ? 'settled' : 'status_changed'
+    } else if (!contact || !normalizePhone(contact.phone) || !hasConsent(contact, firmConsent) || isOptedOut(contact)) reason = 'opted_out'
+    else if (invoice.notInLatestReport || !invoice.reportDate || invoice.reportDate < addDays(today, -staleAfterDays)) reason = 'stale'
+    else if (reminder.templateKey && templateFor(rule, invoice) !== reminder.templateKey) reason = 'autopay_changed'
+  }
   if (reason && !(reason in CANCEL_REASONS)) throw new Error(`Unknown cancel reason ${reason}`)
   return reason
 }
@@ -417,6 +558,6 @@ export function normalizePhone(raw, defaultCountry = '1') {
 }
 
 export default {
-  GRACE_DAYS, daysBetween, addDays, relevantDueDate, formatDueDate, evaluateReminders,
+  GRACE_DAYS, daysBetween, addDays, relevantDueDate, planStatus, statusObligationKey, formatDueDate, evaluateReminders,
   renderMessage, cancellationReason, sendingWindow, assertTransition, normalizePhone,
 }

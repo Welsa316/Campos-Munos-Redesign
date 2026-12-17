@@ -710,6 +710,7 @@ test('autopay: the report decides which reminder each client gets', { skip: SKIP
     assert.deepEqual(Object.fromEntries(rows.map((r) => [r.key, [r.autopay_action, r.autopay_template_key]])), {
       due_in_3: ['template', 'payment_autopay_reminder'], due_tomorrow: ['template', 'payment_autopay_reminder'],
       followup_14: ['same', null], overdue_3: ['same', null], overdue_7: ['same', null],
+      status_completed: ['same', null], status_outstanding: ['same', null], status_paid: ['same', null], status_partial: ['same', null],
     })
     // Deploying again changes nothing a staff member set since.
     await db.query("UPDATE billing_reminder_rules SET autopay_action = 'skip', autopay_template_key = NULL WHERE key = 'due_tomorrow'")
@@ -915,5 +916,83 @@ test('start over: cancelled reminders nobody received are cleared and drafted ag
     assert.equal(row.details.cleared, 2)
     assert.deepEqual(row.details.reminders.map((x) => x.rule).sort(), ['due_in_3', 'due_in_3'])
     assert.ok(!/Cliente|504555|15045/.test(JSON.stringify(row.details)))
+  })
+})
+
+test('status rules: the monthly payment-plan report drafts every completed, paid, partial and outstanding client', { skip: SKIP }, async (t) => {
+  const HEAD = 'Client Name,Client ID,Phone,Case Name,Case #,Invoice #,Balance Remaining,Monthly Payment,Paid This Month,Payment Due Date,Autopay,Status'
+  const row = (n, balance, paid, day, status) => `Cliente ${n},ST-${n},(504) 555-04${String(n).padStart(2, '0')},Caso,2026-${n},ST-INV-${n},${balance},500,${paid},${day},No,${status}`
+  const december = [HEAD,
+    row(1, 0, 500, '15th', 'Completed'),
+    row(2, 1500, 500, '15th', 'Paid'),
+    row(3, 1500, 200, '15th', 'Partial'),
+    row(4, 2000, 0, '15th', 'Outstanding'),
+    row(5, 2000, 0, '28th', 'Pending')].join('\n') + '\n'
+  const STATUS_KEYS = ['status_completed', 'status_paid', 'status_partial', 'status_outstanding']
+  const byInvoice = async () => Object.fromEntries((await db.query(
+    `SELECT i.external_invoice_id AS inv, string_agg(r.rule_key || ':' || r.state || COALESCE(':' || r.cancel_reason, ''), ',' ORDER BY r.id) AS rs
+       FROM billing_reminders r JOIN billing_invoices i ON i.id = r.invoice_id
+      WHERE i.external_invoice_id LIKE 'ST-INV-%' GROUP BY 1 ORDER BY 1`)).rows.map((r) => [r.inv, r.rs]))
+
+  await t.test('setup: the December report, numbers from it, firm-wide consent', async () => {
+    nowIso = '2026-12-17T16:00:00Z' // Thursday 10:00 Central
+    await db.query("UPDATE billing_reminders SET state = 'cancelled' WHERE state IN ('draft', 'approved', 'queued', 'failed', 'unknown')")
+    assert.equal((await call('PUT', '/api/billing/consent', { body: { firmPolicy: true, basis: 'Signed payment plan agreement' } })).status, 200)
+    await importCsv(december, '2026-12-17')
+    const inv = (await db.query("SELECT external_invoice_id, month_due_date, paid_this_month_cents FROM billing_invoices WHERE external_invoice_id = 'ST-INV-2'")).rows[0]
+    assert.deepEqual([inv.month_due_date, Number(inv.paid_this_month_cents)], ['2026-12-15', 50000])
+  })
+
+  await t.test('switched off, nothing is drafted; the four rules are listed, and days do not apply to them', async () => {
+    assert.equal((await call('POST', '/api/billing/reminders/evaluate')).status, 200)
+    assert.deepEqual(await byInvoice(), {})
+    const rules = (await call('GET', '/api/billing/reminders/config')).json.rules.filter((r) => r.trigger === 'status')
+    assert.deepEqual(rules.map((r) => [r.key, r.planStatus, r.templateKey, r.enabled]).sort(), [
+      ['status_completed', 'completed', 'payment_plan_completed', false],
+      ['status_outstanding', 'outstanding', 'payment_overdue', false],
+      ['status_paid', 'paid', 'payment_received', false],
+      ['status_partial', 'partial', 'payment_partial', false],
+    ])
+    assert.equal((await enable('status_paid', 9)).status, 200)
+    assert.equal((await db.query("SELECT days FROM billing_reminder_rules WHERE key = 'status_paid'")).rows[0].days, 0)
+  })
+
+  await t.test('switched on: one draft per client, the day the report arrives, pending clients wait', async () => {
+    for (const key of [...STATUS_KEYS, 'overdue_3']) assert.equal((await enable(key)).status, 200)
+    const r = await call('POST', '/api/billing/reminders/evaluate')
+    assert.equal(r.status, 200, r.text)
+    assert.deepEqual(await byInvoice(), {
+      'ST-INV-1': 'status_completed:draft', 'ST-INV-2': 'status_paid:draft',
+      'ST-INV-3': 'status_partial:draft', 'ST-INV-4': 'status_outstanding:draft',
+    })
+    // The due date is still the message's placeholder.
+    const out = (await db.query(
+      "SELECT r.preview, r.due_date, r.to_phone FROM billing_reminders r JOIN billing_invoices i ON i.id = r.invoice_id WHERE i.external_invoice_id = 'ST-INV-4'")).rows[0]
+    assert.match(out.preview, /15 de diciembre de 2026/)
+    assert.equal(out.due_date, '2026-12-15')
+    assert.equal(out.to_phone, '15045550404')
+    // Evaluating again drafts nothing new.
+    await call('POST', '/api/billing/reminders/evaluate')
+    assert.equal(Object.values(await byInvoice()).join(',').split(',').length, 4)
+  })
+
+  await t.test('the next day, "overdue by 3 days" does not repeat the report\'s "not received"', async () => {
+    nowIso = '2026-12-18T16:00:00Z'
+    const r = await call('POST', '/api/billing/reminders/evaluate')
+    assert.equal(r.status, 200, r.text)
+    assert.equal((await byInvoice())['ST-INV-4'], 'status_outstanding:draft')
+  })
+
+  await t.test('a newer report where the client paid: "not received" is withdrawn, "received" is drafted', async () => {
+    await importCsv(december.replace(row(4, 2000, 0, '15th', 'Outstanding'), row(4, 1500, 500, '15th', 'Paid')), '2026-12-18')
+    assert.equal((await call('POST', '/api/billing/reminders/evaluate')).status, 200)
+    const now = await byInvoice()
+    assert.equal(now['ST-INV-4'], 'status_outstanding:cancelled:settled,status_paid:draft')
+    assert.equal(now['ST-INV-2'], 'status_paid:draft', 'the others are left as they were')
+  })
+
+  await t.test('cleanup', async () => {
+    for (const key of [...STATUS_KEYS, 'overdue_3']) await call('PUT', `/api/billing/reminders/rules/${key}`, { body: { enabled: false } })
+    await call('PUT', '/api/billing/consent', { body: { firmPolicy: false, basis: 'Signed payment plan agreement' } })
   })
 })

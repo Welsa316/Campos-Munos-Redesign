@@ -163,13 +163,28 @@ paid this month, Balance Remaining → balance due.
   instructions do. A draft made before a client's autopay changed, or before
   a rule's autopay setting changed, is cancelled ("autopay changed") rather
   than sent with the wrong message. The next stage drafts the right one.
-- **Received, partial and completed are templates only, for now.** The firm's
-  messages 3, 4 and 6 are in the template list as `payment_received`,
-  `payment_partial` and `payment_plan_completed`, word for word and with no
-  blanks. No rule sends them yet: the reminder rules fire on due dates, and
-  these depend on what the report says was paid. Submit them in WhatsApp
-  Manager under those exact names (category Utility, Spanish `es` and English
-  `en`) so they are approved by the time a rule uses them.
+- **Status rules draft from the payment-plan report.** Four rules
+  (`status_completed`, `status_paid`, `status_partial`, `status_outstanding`,
+  seeded switched off) draft one message per client from where the latest
+  monthly payment-plan report puts them, the day it is imported, not on a
+  day counted from the due date. Only a report with "Paid This Month" and a
+  due day ("15th") counts; the invoice keeps both (`paid_this_month_cents`,
+  `month_due_date`). The status is read on the report's date
+  (`reminders.js` `planStatus`): completed (no balance), paid (this month's
+  installment paid in full), partial (part paid, due date passed), outstanding
+  (nothing paid, due date passed); pending clients get nothing from these.
+  The report's own Status column is not used. Messages: completed →
+  `payment_plan_completed` (once per plan), paid → `payment_received`,
+  partial → `payment_partial`, outstanding → `payment_overdue`, all with this
+  month's installment date as the draft's due date, so a template's `{{1}}`
+  is that date. One per status per installment (`<invoice>@YYYY-MM`). A
+  client gets one "not received" per installment: an outstanding or partial
+  message and the after_due WhatsApp rules skip each other ("covered by"),
+  unless the first was cancelled; staff follow-ups are unaffected. A pending
+  status message is cancelled when a newer report moves the client: settled
+  when a "not received" client is now paid or completed, otherwise "status
+  changed". Messages 3, 4 and 6 must be approved in WhatsApp Manager under
+  those exact names (category Utility, `es` and `en`) before real sending.
 
 ## 5. Activating the eImmigration API (later)
 

@@ -156,7 +156,8 @@
               <input type="checkbox" v-model="r.enabled" @change="saveRule(r)" :disabled="Boolean(busy)" class="rounded border-gray-300" />
               <span class="text-gray-900 font-medium">{{ ruleName(r.key) }}</span>
             </label>
-            <label class="inline-flex items-center gap-2 text-gray-600">
+            <span v-if="r.trigger === 'status'" class="text-gray-600">{{ t('rules.on_report') }}</span>
+            <label v-else class="inline-flex items-center gap-2 text-gray-600">
               <input type="number" min="0" max="60" v-model.number="r.days" @change="saveRule(r)" :disabled="Boolean(busy)" class="w-16 px-2 py-1 rounded border border-gray-300 tabular-nums" :aria-label="t('rules.days_for', { rule: lang === 'es' ? ruleName(r.key) : String(r.label) })" />
               {{ t(r.trigger === 'before_due' ? 'rules.days_before' : 'rules.days_after') }}
             </label>
