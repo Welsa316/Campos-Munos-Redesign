@@ -583,6 +583,30 @@ test('planStatus reads the firm\'s statuses from the report, on the report\'s da
   assert.equal(planStatus(planRow({ status: 'paid', balanceCents: 0, paidThisMonthCents: null })), null)
 })
 
+test('planStatus: the report\'s own Status wins over the figures', () => {
+  // Marked Paid by hand with $0 this month (paid early): received, not "not received".
+  assert.equal(planStatus(planRow({ status: 'unpaid', monthStatus: 'paid', nextInstallmentDate: '2027-01-15' })), 'paid')
+  assert.equal(planStatus(planRow({ monthStatus: 'paid' })), 'paid')
+  assert.equal(planStatus(planRow({ status: 'unpaid', paidThisMonthCents: 50000, monthStatus: 'outstanding' })), 'outstanding')
+  assert.equal(planStatus(planRow({ monthStatus: 'partial' })), 'partial')
+  assert.equal(planStatus(planRow({ monthStatus: 'pending' })), null)
+  // Agreeing, or absent: as before.
+  assert.equal(planStatus(planRow({ monthStatus: 'outstanding' })), 'outstanding')
+  assert.equal(planStatus(planRow({ monthStatus: null })), 'outstanding')
+  // Never past what the invoice itself allows.
+  assert.equal(planStatus(planRow({ status: 'needs_review', monthStatus: 'paid' })), null)
+  assert.equal(planStatus(planRow({ status: 'paid', balanceCents: 0, monthStatus: 'paid', paidThisMonthCents: 50000 })), 'completed')
+})
+
+test('status rules: a client the report marks Paid gets "received", and no "not received" from either kind of rule', () => {
+  const inv = planRow({ id: 9, clientId: 9, externalInvoiceId: 'V', status: 'unpaid', monthStatus: 'paid', nextInstallmentDate: '2027-01-15' })
+  const contacts = new Map([[9, contact()]])
+  for (const today of [DEC17, '2026-12-18', '2026-12-22']) {
+    const r = run({ invoices: [inv], contacts, rules: [...STATUS_RULES, OVERDUE_3], today })
+    assert.deepEqual(r.candidates.map((c) => [c.ruleKey, c.templateKey]), [['status_paid', 'payment_received']], today)
+  }
+})
+
 test('status rules draft every completed, paid, partial and outstanding client the day the report says so', () => {
   const invoices = [
     planRow({ id: 1, clientId: 1, externalInvoiceId: 'A', status: 'paid', balanceCents: 0, paidThisMonthCents: 50000 }),

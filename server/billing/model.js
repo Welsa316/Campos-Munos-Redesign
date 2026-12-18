@@ -25,6 +25,11 @@ export const CANONICAL_FIELDS = [
   // A monthly payment-plan report: what the client has paid towards this
   // month's installment. Used only to tell whether this month is covered.
   { key: 'paidThisMonth', label: 'Paid this month (payment plan)', kind: 'money' },
+  // The same report's own status for the month (Completed, Paid, Partial,
+  // Pending, Outstanding). Staff sometimes set it by hand, e.g. "Paid" for a
+  // client who paid early, so the export shows $0 this month: when it and
+  // the figures disagree, this decides the client's messages.
+  { key: 'monthStatus', label: 'Status this month (payment plan)', kind: 'text' },
   // Whether the client pays by automatic charge (Yes / No). Decides which
   // reminder they get: a payment link makes no sense to someone on autopay.
   { key: 'autopay', label: 'Autopay', kind: 'text' },

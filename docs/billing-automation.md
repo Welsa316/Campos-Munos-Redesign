@@ -144,10 +144,17 @@ paid this month, Balance Remaining → balance due.
   "payment not received" reminder. Part of a month paid keeps this month's
   date and shows a warning on the row, because a reminder would still say the
   payment was not received.
-- **Status is not imported.** In this report it describes the month
-  (Pending, Paid, Partial), not the invoice. Read as invoice status, a client
-  who paid this month would look paid in full with money still owed, so the
-  importer leaves it unmapped whenever a Paid This Month column is present.
+- **Status is this month's status, not the invoice's.** In this report it
+  describes the month (Completed, Paid, Partial, Pending, Outstanding). Read as
+  invoice status, a client who paid this month would look paid in full with
+  money still owed, so whenever a Paid This Month column is present the
+  importer maps it to "Status this month" (`month_status`) instead. The sheet
+  works it out with a formula, but staff sometimes type over it (a client who
+  paid early shows $0 paid this month and is marked Paid). **When the Status
+  and the figures disagree, the Status wins** and the row carries a warning
+  saying both. A month marked Paid moves on like one whose figures cover it.
+  "Completed" with money still owed is not trusted, and neither is a Status
+  the importer cannot read: the row is warned and the figures decide.
 - **Totals, notes and the status legend under the table are left out**: a row
   with no invoice ID, and no client ID or no amounts, is counted once in the
   preview instead of being listed as an error each month.
@@ -173,7 +180,8 @@ paid this month, Balance Remaining → balance due.
   (`reminders.js` `planStatus`): completed (no balance), paid (this month's
   installment paid in full), partial (part paid, due date passed), outstanding
   (nothing paid, due date passed); pending clients get nothing from these.
-  The report's own Status column is not used. Messages: completed →
+  When the report has a Status column, its status wins over the figures (see
+  above). Messages: completed →
   `payment_plan_completed` (once per plan), paid → `payment_received`,
   partial → `payment_partial`, outstanding → `payment_overdue`, all with this
   month's installment date as the draft's due date, so a template's `{{1}}`

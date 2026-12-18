@@ -400,6 +400,11 @@ export const BILLING_SCHEMA_SQL = `
   -- installment date and what was paid towards it. NULL for any other report.
   ALTER TABLE billing_invoices ADD COLUMN IF NOT EXISTS month_due_date DATE;
   ALTER TABLE billing_invoices ADD COLUMN IF NOT EXISTS paid_this_month_cents BIGINT;
+  -- The same report's own Status for the month (completed, paid, partial,
+  -- pending, outstanding), which staff sometimes set by hand over the
+  -- figures. When present it decides the status messages. NULL otherwise.
+  ALTER TABLE billing_invoices ADD COLUMN IF NOT EXISTS month_status VARCHAR(12)
+    CHECK (month_status IN ('completed', 'paid', 'partial', 'pending', 'outstanding'));
 
   -- Status rules: drafted from where a client stands in the latest report
   -- (plan completed, this month paid, partly paid, not received) instead of

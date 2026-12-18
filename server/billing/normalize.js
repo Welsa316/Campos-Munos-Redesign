@@ -77,6 +77,42 @@ export function yesOrNo(text) {
   return null
 }
 
+const MONTH_STATUS_WORDS = {
+  completed: ['completed', 'complete', 'paid off', 'completado', 'completada', 'terminado', 'terminada'],
+  paid: ['paid', 'pagado', 'pagada'],
+  partial: ['partial', 'partially paid', 'parcial', 'pago parcial'],
+  pending: ['pending', 'pendiente'],
+  outstanding: ['outstanding', 'overdue', 'past due', 'not received', 'atrasado', 'atrasada', 'vencido', 'vencida', 'no recibido', 'no pagado'],
+}
+const MONTH_STATUS_LOOKUP = new Map(Object.entries(MONTH_STATUS_WORDS).flatMap(([k, words]) => words.map((w) => [plain(w), k])))
+
+/**
+ * A monthly payment-plan report's own status for the month:
+ * 'completed' | 'paid' | 'partial' | 'pending' | 'outstanding', or null for
+ * a blank or unrecognised cell.
+ */
+export function monthStatusFrom(text) {
+  if (text === null || text === undefined || String(text).trim() === '') return null
+  return MONTH_STATUS_LOOKUP.get(plain(text)) || null
+}
+
+/**
+ * The month's status the figures give, by the report's own rule (its legend):
+ * nothing left is completed; this month's installment paid in full is paid;
+ * before the due date is pending; after it, something paid is partial and
+ * nothing is outstanding. null when a figure is missing.
+ */
+export function monthStatusFromFigures({ balanceCents, installmentCents, paidThisMonthCents, monthDueDate, reportDate }) {
+  if (balanceCents === null || paidThisMonthCents === null || !monthDueDate || !reportDate) return null
+  if (balanceCents <= 0) return 'completed'
+  if (installmentCents === null || installmentCents <= 0) return null
+  if (paidThisMonthCents >= installmentCents) return 'paid'
+  if (monthDueDate >= reportDate) return 'pending'
+  return paidThisMonthCents > 0 ? 'partial' : 'outstanding'
+}
+
+const MONTH_STATUS_LABEL = { completed: 'Completed', paid: 'Paid', partial: 'Partial', pending: 'Pending', outstanding: 'Outstanding' }
+
 /** "15th", "1st", "22nd": a day of the month, or null for anything else. */
 export function dayOfMonth(text) {
   const m = /^(\d{1,2})\s*(st|nd|rd|th)$/i.exec(String(text ?? '').trim())
@@ -297,10 +333,31 @@ export function normalizeRows(table, mapping, { reportType, reportDate = null, d
     // installment, this month is done and the next one falls due next month;
     // without that, a client who already paid would read as overdue.
     const paidThisMonthCents = money('paidThisMonth')
+    // The report's own status for the month. Staff sometimes set it by hand
+    // over the figures (a client who paid early shows $0 this month but is
+    // marked Paid): when the two disagree the report's status decides, and
+    // the row says so.
+    const monthStatusText = text(row, 'monthStatus')
+    let monthStatus = installmentFromDay ? monthStatusFrom(monthStatusText) : null
+    if (installmentFromDay && monthStatusText !== null && monthStatus === null) {
+      issue('monthStatus', 'unknown_month_status', 'warning', `Status "${monthStatusText}" is not Completed, Paid, Partial, Pending or Outstanding, so the figures decide this client's messages.`)
+    }
+    if (monthStatus === 'completed' && balanceCents !== null && balanceCents > 0) {
+      issue('monthStatus', 'completed_with_balance', 'warning', `The report marks this plan Completed, but ${formatCents(balanceCents)} is left, so the figures decide this client's messages.`)
+      monthStatus = null
+    }
+    const figuresStatus = installmentFromDay
+      ? monthStatusFromFigures({ balanceCents, installmentCents: nextInstallmentCents, paidThisMonthCents, monthDueDate, reportDate: resolvedReportDate })
+      : null
+    if (monthStatus && figuresStatus && monthStatus !== figuresStatus) {
+      issue('monthStatus', 'month_status_overrides_figures', 'warning', `The report marks this client ${MONTH_STATUS_LABEL[monthStatus]}, but the figures say ${MONTH_STATUS_LABEL[figuresStatus]} (${formatCents(paidThisMonthCents ?? 0)} paid this month). The report's status is used.`)
+    }
     if (installmentFromDay && paidThisMonthCents !== null && nextInstallmentCents !== null && nextInstallmentCents > 0) {
-      if (paidThisMonthCents >= nextInstallmentCents) {
+      const figuresPaid = paidThisMonthCents >= nextInstallmentCents
+      const monthPaid = monthStatus === 'paid' || ((monthStatus === null || monthStatus === 'completed') && figuresPaid)
+      if (monthPaid) {
         nextInstallmentDate = dayInMonth(resolvedReportDate, day, 1)
-      } else if (paidThisMonthCents > 0) {
+      } else if (paidThisMonthCents > 0 && paidThisMonthCents < nextInstallmentCents && monthStatus !== 'partial') {
         issue('paidThisMonth', 'partial_this_month', 'warning', `Paid ${formatCents(paidThisMonthCents)} of this month's ${formatCents(nextInstallmentCents)}. A reminder for this month would say the payment was not received: check it before approving.`)
       }
     }
@@ -367,6 +424,7 @@ export function normalizeRows(table, mapping, { reportType, reportDate = null, d
       // This Month" column) says how this month stands; anything else null.
       monthDueDate: installmentFromDay ? monthDueDate : null,
       paidThisMonthCents: installmentFromDay ? paidThisMonthCents : null,
+      monthStatus,
       autopay,
       lastPaymentDate,
       currency: cur.currency,

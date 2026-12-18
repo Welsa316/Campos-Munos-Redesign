@@ -41,7 +41,7 @@ export const FIELD_KEYS = [
   'externalClientId', 'clientName', 'clientPhone', 'externalInvoiceId',
   'invoiceDate', 'dueDate', 'totalAmount', 'paidAmount',
   'balanceAmount', 'invoiceStatus', 'paymentPlan',
-  'nextInstallmentDate', 'nextInstallmentAmount', 'paidThisMonth', 'autopay',
+  'nextInstallmentDate', 'nextInstallmentAmount', 'paidThisMonth', 'monthStatus', 'autopay',
   'lastPaymentDate', 'currency', 'reportDate',
   'externalPaymentId', 'paymentDate', 'paymentAmount',
   'paymentMethod', 'paymentReference', 'paymentType',

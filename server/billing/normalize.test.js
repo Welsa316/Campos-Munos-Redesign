@@ -331,14 +331,15 @@ test('payment-plan report: its columns map on their own, and a month\'s Status i
   assert.deepEqual(named, {
     clientName: 'Client Name', externalClientId: 'Client ID', clientPhone: 'Phone', externalInvoiceId: 'Invoice #',
     balanceAmount: 'Balance Remaining', nextInstallmentAmount: 'Monthly Payment', paidThisMonth: 'Paid This Month', dueDate: 'Payment Due Date',
-    autopay: 'Autopay',
+    autopay: 'Autopay', monthStatus: 'Status',
   })
+  assert.equal(fields.invoiceStatus, undefined, 'the month\'s Status is never the invoice\'s')
   // Without a "Paid This Month" column, a Status column is still offered as the invoice status.
   assert.equal(detectMapping(['Invoice #', 'Balance Due', 'Status']).fields.invoiceStatus, 2)
 })
 
 test('payment-plan report: "15th" is the next installment, on that day of the report\'s month', () => {
-  const r = readPlan([planRow({ id: 1 }), planRow({ id: 2, due: '25th' }), planRow({ id: 3, due: '1st' })])
+  const r = readPlan([planRow({ id: 1 }), planRow({ id: 2, due: '25th' }), planRow({ id: 3, due: '1st', status: 'Outstanding' })])
   assert.deepEqual(r.invoices.map((i) => [i.nextInstallmentDate, i.dueDate]), [['2026-12-15', null], ['2026-12-25', null], ['2026-12-01', null]])
   assert.deepEqual(r.invoices.flatMap((i) => i.issues), [], 'an ordinary month raises nothing')
   // A day the month does not have is its last day.
@@ -346,7 +347,7 @@ test('payment-plan report: "15th" is the next installment, on that day of the re
 })
 
 test('payment-plan report: a month paid in full moves the next installment to next month, across the new year too', () => {
-  const r = readPlan([planRow({ id: 1, paid: '50', status: 'Paid' }), planRow({ id: 2, paid: '60', due: '25th' }), planRow({ id: 3, paid: '0' })])
+  const r = readPlan([planRow({ id: 1, paid: '50', status: 'Paid' }), planRow({ id: 2, paid: '60', due: '25th', status: 'Paid' }), planRow({ id: 3, paid: '0' })])
   assert.equal(plan(r, 1).nextInstallmentDate, '2027-01-15')
   assert.equal(plan(r, 2).nextInstallmentDate, '2027-01-25')
   assert.equal(plan(r, 3).nextInstallmentDate, '2026-12-15')
@@ -361,6 +362,39 @@ test('payment-plan report: part of a month paid keeps this month\'s date and say
   assert.equal(inv.nextInstallmentDate, '2026-12-15')
   assert.deepEqual(inv.issues.map((i) => `${i.severity}:${i.code}`), ['warning:partial_this_month'])
   assert.match(inv.issues[0].message, /\$20\.00 of this month's \$50\.00/)
+})
+
+test('payment-plan report: the report\'s own Status is kept, and wins over the figures when staff set it by hand', () => {
+  const r = readPlan([
+    planRow({ id: 1, paid: '0', status: 'Paid' }), // paid early: the export shows $0 this month
+    planRow({ id: 2, paid: '0', status: 'Outstanding' }),
+    planRow({ id: 3, paid: '50', status: 'Paid' }),
+    planRow({ id: 4, paid: '0', due: '28th', status: 'Pending' }),
+    planRow({ id: 5, paid: '50', balance: '0', status: 'Completed' }),
+  ], '2026-12-17')
+  assert.deepEqual(r.invoices.map((i) => i.monthStatus), ['paid', 'outstanding', 'paid', 'pending', 'completed'])
+  // Marked Paid, so this month is done: the next installment is January's,
+  // and on the 18th the client is not overdue.
+  const early = plan(r, 1)
+  assert.equal(early.nextInstallmentDate, '2027-01-15')
+  assert.notEqual(toInvoiceRecord(early, { asOfDate: '2026-12-18', reportDate: '2026-12-17' }).status, 'overdue')
+  assert.deepEqual(early.issues.map((i) => `${i.severity}:${i.code}`), ['warning:month_status_overrides_figures'])
+  assert.equal(early.issues[0].message, 'The report marks this client Paid, but the figures say Outstanding ($0.00 paid this month). The report\'s status is used.')
+  // Where the Status and the figures agree, nothing is said.
+  assert.deepEqual(r.invoices.slice(1).flatMap((i) => i.issues), [])
+  assert.equal(plan(r, 2).nextInstallmentDate, '2026-12-15')
+})
+
+test('payment-plan report: a Status that cannot be trusted or read leaves the figures to decide', () => {
+  const r = readPlan([
+    planRow({ id: 1, paid: '0', balance: '100', status: 'Completed' }),
+    planRow({ id: 2, paid: '0', status: 'On hold' }),
+  ], '2026-12-17')
+  assert.deepEqual(r.invoices.map((i) => i.monthStatus), [null, null])
+  assert.deepEqual(r.invoices.map((i) => i.issues.map((x) => x.code)), [['completed_with_balance'], ['unknown_month_status']])
+  assert.equal(plan(r, 2).nextInstallmentDate, '2026-12-15')
+  // Spanish works too.
+  assert.equal(plan(readPlan([planRow({ id: 3, paid: '0', status: 'Pagado' })], '2026-12-17'), 3).monthStatus, 'paid')
 })
 
 test('payment-plan report: a day of the month needs the report date; a full date is left as given', () => {
@@ -388,9 +422,12 @@ test('payment-plan report: totals and notes under the table are one line, not an
 
 test('payment-plan report: re-importing keeps the date the new report gives, even when the balance moved', () => {
   const existing = { externalInvoiceId: 'INV-1', nextInstallmentDate: '2026-12-15', nextInstallmentCents: 5000, balanceCents: 10000 }
-  const inv = plan(readPlan([planRow({ id: 1, paid: '50', balance: '50' })]), 1)
+  const inv = plan(readPlan([planRow({ id: 1, paid: '50', balance: '50', status: 'Paid' })]), 1)
   const mapped = Object.keys(detectMapping(PLAN_HEADERS.split(',')).fields)
   assert.equal(mergeWithExisting(existing, inv, mapped).nextInstallmentDate, '2027-01-15')
+  // Last month's hand-set status is never carried into a report that has none.
+  const bare = plan(readPlan([planRow({ id: 1, status: '' })]), 1)
+  assert.equal(mergeWithExisting({ ...existing, monthStatus: 'paid' }, bare, mapped).monthStatus, null)
 })
 
 test('dayOfMonth and dayInMonth', () => {
