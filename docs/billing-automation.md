@@ -10,18 +10,19 @@ builds on the site/portal/API split (`docs/architecture-split.md`).
 |---|---|---|
 | Import eImmigration exports (CSV, XLSX) | Portal → Billing → Imports | Upload, column mapping with sample values, report type, report date, staged preview, approve, cancel, history, exceptions CSV. Mappings are remembered per column layout. |
 | Reconciliation | server/billing/reconcile.js | Paid / partial / unpaid / overdue / void / needs review, in integer cents. Payment plans use the next installment's date. Missing invoices are never marked paid. Older reports never overwrite newer data. Re-importing a file changes nothing. |
-| Invoice list and detail | Billing → Invoices | Search, status filters, "not in latest report" filter, payments, change history, monday link. |
-| Overview | Billing → Overview | Verified outstanding, counts by status, upcoming payments, needs-attention list, last import, last sync (simulated syncs are labelled). |
-| Client matching | Billing → Client matching | Automatic only on an exact eImmigration ID in the mapped monday column; names are suggestions; manual links persist; one monday item per client. |
-| monday.com sync against a simulated board | Billing → monday.com | Board/column/label mapping, preview with before/after, apply, history. The mock board is synthetic and resets on restart. |
+| Invoice list and detail | Billing → Invoices | Search, status filters, "not in latest report" filter, payments, change history. |
+| Overview | Billing → Overview | Verified outstanding, counts by status, upcoming payments, needs-attention list, last import. |
 | Integrations status | Billing → Integrations | Cards never turn green on environment variables alone. |
-| Roles | `server/auth/capabilities.js` | Every route needs a capability (`billing.import`, `.reconcile`, `.sync`, `.reminders`, `.configure`, …). `admin` (existing accounts, including office@camulaw.com) keeps everything; `billing_paralegal` does imports, matching, sync and reminders; `front_desk` reads payment status only. Change accounts with `server/scripts/staff.js`, never SQL: see docs/staff-accounts.md. |
+| Roles | `server/auth/capabilities.js` | Every route needs a capability (`billing.import`, `.reminders`, `.configure`, …). `admin` (existing accounts, including office@camulaw.com) keeps everything; `billing_paralegal` does imports and reminders; `front_desk` reads payment status only. Change accounts with `server/scripts/staff.js`, never SQL: see docs/staff-accounts.md. |
 | Retention | server/index.js | Raw uploaded files are deleted after `BILLING_UPLOAD_RETENTION_DAYS` (30). |
 
 | Payment reminders (simulated) | Billing → Reminders | Rules (switched off by default) create **drafts** only; staff approve each one; a client on a payment plan is reminded of the next installment amount (never the whole balance), and gets no message if the report gives no installment amount; approved reminders go out inside sending hours; delivery and read receipts are tracked; pending reminders are cancelled automatically when a newer report shows payment, the due date moves, the invoice needs review or the client opts out. Sending goes to a simulator until Meta is set up. |
 | WhatsApp contacts and consent | Billing → WhatsApp contacts | Number (with its country; nothing is assumed), time zone, language and first name per client; a STOP from a number shared by several clients stops messages to all of them; opt-in recorded with how the client agreed; a new number clears consent; a reply of only STOP/BAJA (and similar) opts the client out and cancels their pending reminders. |
 | Numbers from the report | Billing → Imports | An optional phone column in the eImmigration export fills in each client's WhatsApp number. Ten digits are read as a US number; any other country needs + and its code; anything else is left out and flagged. A report only fills an empty number or replaces one an earlier report set: a number staff saved is never replaced. If a client's rows disagree on the number, none is saved. The preview counts each case. |
 | Firm-wide consent | Billing → Reminders → Rules & templates | The firm takes WhatsApp consent on intake forms and payment plan agreements. With the firm policy on, every client with a number counts as having agreed and nothing is recorded per client; each draft keeps the stated basis ("Firm policy: …"). An opt-out always wins. Switching the policy off cancels the reminders that relied on it. Changed with `billing.configure`. |
+| Start over | Billing → Reminders → Cancelled | One reminder per payment, due date and rule: a cancelled reminder blocks that payment and stage for good. "Start over" deletes cancelled reminders that never reached anyone (never marked sent, no send attempt except definite failures), records them in the activity log, then checks for due reminders so they are drafted again. Reminders that were sent or might have been (unknown) are kept. Changed with `billing.configure`. |
+| Retry after fixing | Billing → Reminders → Delivery problems | A failure the portal judges retrying cannot fix (a template Meta does not have, a wrong number) shows no Retry. Once the cause is fixed outside the portal, for example the template approved or the sending number changed, "Retry after fixing" puts it back to approved after a confirmation. The activity log marks it as retried after a fix. Retries still stop after three attempts. Changed with `billing.configure`. |
+| Both languages | Billing → Reminders → Rules & templates → Message language | Off by default. When on, every reminder goes to the client as two WhatsApp messages: Spanish first, then English, each with the due date written in its own language. Turning it on or off rewrites the drafts still waiting for approval; approved reminders go out as approved. If Spanish fails, English is not sent; if English fails after Spanish went out, a retry sends only English. Both language versions of each template must be approved in WhatsApp Manager. |
 | Client replies | Billing → Reminders → Client replies | Replies from known clients wait for a person. |
 
 ## 2. Daily workflow for staff
@@ -33,47 +34,20 @@ builds on the site/portal/API split (`docs/architecture-split.md`).
 3. Check each column against the sample values. Fix any wrong guess. Choose
    what the report contains and the date it was generated.
 4. Preview. Review the "Problems" rows: skipped rows (errors), invoices
-   needing review, clients needing a match.
+   needing review.
 5. Approve. Download the exceptions CSV for anything to fix in eImmigration.
-6. Billing → Client matching: link any new clients.
-7. Billing → monday.com → Preview changes → Apply.
+6. Billing → Reminders: approve the drafts the new report produced.
 
-## 3. Activating monday.com
+## 3. monday.com is not used
 
-Needs: a monday.com account with access to the client board.
-
-1. Create an API token: monday.com avatar → Developers → My access tokens
-   (personal token). Prefer a dedicated integration user with access to only
-   the client board, so the token cannot read or change anything else.
-2. On the API service (Railway → Variables):
-   - `MONDAY_PROVIDER=api`
-   - `MONDAY_API_TOKEN=<token>`
-   - `MONDAY_API_VERSION=2026-07` (current stable when this was written;
-     check developer.monday.com/api-reference/docs/api-versioning)
-   - leave `MONDAY_WRITES_ENABLED` unset for now
-3. Billing → Integrations should show "Not verified". Billing → monday.com →
-   Check connection. It should show the account and turn the card green.
-4. Choose the client board. Map the columns. The board needs, created by a
-   monday admin beforehand (the app never creates or restructures columns):
-   - a **status** column with labels for the payment states the firm wants
-     written (paid, partially paid, unpaid, overdue, needs review, no
-     invoices; labels in any language). A state can be left without a label:
-     clients in that state keep whatever Status shows. Labels the team sets
-     by hand (on hold, autopay, ...) can be ticked under "Labels the sync
-     never changes": a client showing one keeps it, while their balance and
-     dates still update.
-   - a **numbers** column for the outstanding balance
-   - two **date** columns (last payment, next due)
-   - optionally a date or text column for "last billing sync"
-   - ideally a **text** column holding each client's eImmigration client ID,
-     so clients link automatically
-5. Preview a sync. It is a dry run while writes are off. Check a few items
-   against monday.com by hand.
-6. When satisfied, set `MONDAY_WRITES_ENABLED=true` and redeploy. Apply a
-   small sync first.
-
-Rollback: unset `MONDAY_WRITES_ENABLED` (every apply becomes a dry run), or
-set `MONDAY_PROVIDER=mock`.
+The eImmigration report is the only source of truth. Nothing reads from or
+writes to monday.com: a client is reminded when the report shows an
+outstanding invoice and the client has a WhatsApp number and consent, whether
+or not they are on any monday.com board. The portal pages for client matching
+and the board sync were removed in December 2026. The old link and sync
+tables (`billing_client_links`, `billing_match_decisions`, `billing_sync_jobs`,
+`billing_sync_items`) were left in the database untouched and are no longer
+read. The `MONDAY_*` variables can be deleted from Railway.
 
 ## 3b. Activating WhatsApp sending
 
@@ -97,7 +71,8 @@ decision is the firm's, and it must be made before anything below.
    temporary token.
 3. In WhatsApp Manager → Message templates, submit the templates from
    Billing → Reminders → Rules & templates, **word for word**, category
-   **Utility**, in Spanish (`es`) and English (`en_US`), with the same
+   **Utility**, in Spanish (`es`) and English (`en`, shown as "English",
+   not "English (US)"), with the same
    placeholders in the same order. When Meta approves them, tick
    "Approved by Meta" in the portal. Edit the wording there first if the
    firm wants changes; Meta must approve the final text.
@@ -105,6 +80,15 @@ decision is the firm's, and it must be made before anything below.
    - `WHATSAPP_PROVIDER=meta`
    - `WHATSAPP_ACCESS_TOKEN=<system user token>`
    - `WHATSAPP_PHONE_NUMBER_ID=<id>`
+   - `WHATSAPP_REMINDERS_PHONE_NUMBER_ID=<id>` only if payment reminders
+     should go out from a different number. It must be another number in
+     the **same** WhatsApp Business Account (so the approved templates,
+     the token and the webhook all carry over). Unset, reminders use
+     `WHATSAPP_PHONE_NUMBER_ID`. Inbox replies always go out from the
+     number the client last wrote to, because the 24-hour reply window
+     belongs to that number. A new number can start at a lower daily
+     sending limit; check it in WhatsApp Manager before switching on every
+     rule.
    - `WHATSAPP_BUSINESS_ACCOUNT_ID=<id>`
    - `WHATSAPP_GRAPH_API_VERSION` only if the pinned default (`v26.0`) is retired
    - leave `WHATSAPP_SENDING_ENABLED` unset for now (it gates simulated
@@ -144,6 +128,72 @@ relying on imports:
    layout (with synthetic values only), set `ALIASES_VERIFIED = true`, and run
    the tests.
 
+### The firm's monthly Payment Plan Report
+
+The firm's "CML Payment Plan Report" (one row per payment plan) imports
+exactly as exported. Its columns map on their own: Payment Due Date →
+due date, Monthly Payment → next installment amount, Paid This Month →
+paid this month, Balance Remaining → balance due.
+
+- **"15th" is read as that day of the report's month**, so the report date
+  must be entered in the preview. A day the month does not have (the 30th in
+  February) becomes its last day. A full date in the column is used as it is.
+- **A month already paid moves on.** When Paid This Month covers the Monthly
+  Payment, the next installment is the same day next month (December's 15th
+  becomes January 15). Without this, a client who already paid would get a
+  "payment not received" reminder. Part of a month paid keeps this month's
+  date and shows a warning on the row, because a reminder would still say the
+  payment was not received.
+- **Status is this month's status, not the invoice's.** In this report it
+  describes the month (Completed, Paid, Partial, Pending, Outstanding). Read as
+  invoice status, a client who paid this month would look paid in full with
+  money still owed, so whenever a Paid This Month column is present the
+  importer maps it to "Status this month" (`month_status`) instead. The sheet
+  works it out with a formula, but staff sometimes type over it (a client who
+  paid early shows $0 paid this month and is marked Paid). **When the Status
+  and the figures disagree, the Status wins** and the row carries a warning
+  saying both. A month marked Paid moves on like one whose figures cover it.
+  "Completed" with money still owed is not trusted, and neither is a Status
+  the importer cannot read: the row is warned and the figures decide.
+- **Totals, notes and the status legend under the table are left out**: a row
+  with no invoice ID, and no client ID or no amounts, is counted once in the
+  preview instead of being listed as an error each month.
+- Re-importing next month replaces the next installment date with the one
+  the new report gives, even though the balance has moved.
+- **Autopay decides which reminder a client gets.** The Autopay column is
+  read as Yes or No (Sí also counts). Anything else is shown as a warning and
+  the client is treated as not on autopay. Each WhatsApp rule says what a
+  client on autopay gets (Billing → Reminders → Rules & templates): the same
+  message, another template, or nothing. The "due soon" rules send
+  `payment_autopay_reminder` (the firm's message 2, with no payment link);
+  the overdue rules send everyone "payment not received", as the firm's own
+  instructions do. A draft made before a client's autopay changed, or before
+  a rule's autopay setting changed, is cancelled ("autopay changed") rather
+  than sent with the wrong message. The next stage drafts the right one.
+- **Status rules draft from the payment-plan report.** Four rules
+  (`status_completed`, `status_paid`, `status_partial`, `status_outstanding`,
+  seeded switched off) draft one message per client from where the latest
+  monthly payment-plan report puts them, the day it is imported, not on a
+  day counted from the due date. Only a report with "Paid This Month" and a
+  due day ("15th") counts; the invoice keeps both (`paid_this_month_cents`,
+  `month_due_date`). The status is read on the report's date
+  (`reminders.js` `planStatus`): completed (no balance), paid (this month's
+  installment paid in full), partial (part paid, due date passed), outstanding
+  (nothing paid, due date passed); pending clients get nothing from these.
+  When the report has a Status column, its status wins over the figures (see
+  above). Messages: completed →
+  `payment_plan_completed` (once per plan), paid → `payment_received`,
+  partial → `payment_partial`, outstanding → `payment_overdue`, all with this
+  month's installment date as the draft's due date, so a template's `{{1}}`
+  is that date. One per status per installment (`<invoice>@YYYY-MM`). A
+  client gets one "not received" per installment: an outstanding or partial
+  message and the after_due WhatsApp rules skip each other ("covered by"),
+  unless the first was cancelled; staff follow-ups are unaffected. A pending
+  status message is cancelled when a newer report moves the client: settled
+  when a "not received" client is now paid or completed, otherwise "status
+  changed". Messages 3, 4 and 6 must be approved in WhatsApp Manager under
+  those exact names (category Utility, `es` and `en`) before real sending.
+
 ## 5. Activating the eImmigration API (later)
 
 The adapter boundary is `server/billing/providers/billing/index.js`. No
@@ -175,14 +225,9 @@ eImmigration exports
 5. How are voided invoices, credits, refunds and write-offs shown?
 6. Is there a "generated on" date in the file, or should staff enter it?
 
-monday.com
-7. Which board holds the clients, and is it one item per client or one per case?
-8. Which existing columns should show payment status, balance, last payment and
-   next due date? Do those columns exist yet? What are the exact status labels?
-9. Can the board get a column with each client's eImmigration client ID? (This
-   is what lets clients link automatically instead of by hand.)
-10. Who should be able to approve imports and syncs (admin) and who should only
-    view (staff)? Which email addresses?
+Access
+10. Who should be able to approve imports (admin) and who should only view
+    (staff)? Which email addresses?
 
 WhatsApp
 11. Who has admin access to the firm's Meta Business account and the WhatsApp
@@ -212,10 +257,6 @@ Policy
   entry count.
 - Logs and audit events carry ids and counts, never client names, amounts or
   message text.
-- monday.com writes go only to mapped columns, only after a preview, only by an
-  admin, only once per preview, and only when `MONDAY_WRITES_ENABLED=true` for
-  the real API. A failed real call is an error, never mock data.
-- The monday token is server-only and is scrubbed from error messages.
 - Never upload real client exports to a local or staging database that is not
   as protected as production. Test fixtures in `server/fixtures/billing` are
   synthetic.
@@ -233,9 +274,9 @@ covers numbers from the report and the firm-wide consent policy end to end.
 cd server && npm test
 ```
 
-Runs the parsers, mapping, normalisation, reconciliation, matching, monday
-providers and sync builder (234 tests). The end-to-end flow (22 steps over the
-real HTTP API and Postgres) runs when a test database is given:
+Runs the parsers, mapping, normalisation, reconciliation and reminder engine.
+The end-to-end flows (over the real HTTP API and Postgres) run when a test
+database is given:
 
 ```bash
 createdb camulaw_billing_test

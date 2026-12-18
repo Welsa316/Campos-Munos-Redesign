@@ -105,6 +105,7 @@ test('every route that changes something has a name in the activity log', async 
   const { createAutomationRouter } = await import('./routes/automation.js')
   const { createColorsRouter } = await import('./routes/colors.js')
   const { createDigestRouter } = await import('./routes/digest.js')
+  const { createResultsRouter } = await import('./routes/results.js')
   const { createSmsRouter } = await import('./routes/sms.js')
   const { createInboxRouter } = await import('./routes/inbox.js')
   const submissions = (await import('./routes/submissions.js')).default
@@ -126,6 +127,7 @@ test('every route that changes something has a name in the activity log', async 
     ...routesOf(createColorsRouter(), '/api/colors'),
     ...routesOf(createAutomationRouter({ env: {} }), '/api/automation'),
     ...routesOf(createDigestRouter({ env: {} }), '/api/digest'),
+    ...routesOf(createResultsRouter(), '/api/results'),
     ...routesOf(createSmsRouter({ env: {} }), '/api/sms'),
     ...routesOf(createInboxRouter(), '/api/inbox'),
     ...routesOf(submissions, '/api/submissions'),
@@ -173,8 +175,8 @@ test('activity log and team management', { skip: SKIP }, async (t) => {
   })
 
   await t.test('a refused attempt is logged as denied', async () => {
-    assert.equal((await call('PUT', '/api/billing/monday/config', { cookie: front, body: {} })).status, 403)
-    const r = await logged("actor_email = 'yoletty@example.test' AND action = 'monday.mapping_saved'")
+    assert.equal((await call('PUT', '/api/billing/reminders/settings', { cookie: front, body: {} })).status, 403)
+    const r = await logged("actor_email = 'yoletty@example.test' AND action = 'reminders.settings_changed'")
     assert.equal(r[0].outcome, 'denied')
   })
 
@@ -255,7 +257,7 @@ test('activity log and team management', { skip: SKIP }, async (t) => {
 
   await t.test('admin-only permissions cannot be handed to anyone else', async () => {
     const rita = (await db.query("SELECT id FROM admin_users WHERE email = 'rita@example.test'")).rows[0].id
-    for (const cap of ['team.manage', 'activity.view', 'monday.configure', 'integrations.view', 'integrations.manage']) {
+    for (const cap of ['team.manage', 'activity.view', 'integrations.view', 'integrations.manage']) {
       const r = await call('PUT', `/api/team/${rita}/capabilities/${cap}`, { cookie: dev, body: { state: 'grant' } })
       assert.equal(r.status, 400, cap)
       await assert.rejects(staffCli.run(db, 'grant', { email: 'rita@example.test', capability: cap }, () => {}), /admin role only/)

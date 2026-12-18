@@ -1,0 +1,196 @@
+/* The Results overview (ResultsOverview.vue and its cards). Every colour is a
+   theme token, so all seven themes, custom included, carry it. The layout
+   follows the width of the overview itself (container queries), not the
+   window: the dock and the page padding change what is left for it.
+   Everything is prefixed rd- and scoped under .rd-canvas. */
+
+.rd-canvas {
+  container: results / inline-size;
+  padding: 24px;
+  border-radius: 30px;
+  background: color-mix(in srgb, var(--primary) 8%, var(--app-bg));
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+/* Phones: the canvas runs to the screen's edges, as the page's own ground. */
+@media (max-width: 639px) {
+  .rd-canvas { margin-inline: -16px; padding: 15px; border-radius: 0; }
+}
+.rd-canvas :is(h2, h3) { font-family: var(--font-ui); }
+.rd-canvas :is(button, a):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; border-radius: 6px; }
+
+/* --- the grid: wide (three columns) ----------------------------------------- */
+.results-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1.85fr) minmax(242px, 1fr) 216px;
+  gap: 20px;
+  align-items: start;
+}
+.rd-kpis { grid-column: 1 / 3; grid-row: 1; }
+.rd-chart { grid-column: 1; grid-row: 2; align-self: stretch; }
+.rd-tasks { grid-column: 2; grid-row: 2; align-self: stretch; }
+.rd-rail { grid-column: 3; grid-row: 1 / 4; }
+.results-overview:not(:has(> .rd-activity)) > .rd-rail { grid-row: 1 / 3; }
+.rd-activity { grid-column: 1 / 3; grid-row: 3; }
+
+/* --- cards ------------------------------------------------------------------- */
+.rd-card { min-width: 0; padding: 22px; border: 1px solid transparent; border-radius: 22px; background: var(--surface); transition: border-color 0.15s; }
+.rd-card:hover { border-color: var(--border-strong); }
+.rd-card-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 21px; }
+.rd-card-heading h2 { color: var(--text-link); font-size: 17px; font-weight: 600; line-height: 1.4; letter-spacing: -0.35px; }
+.rd-card-intro { margin-top: 3px; color: var(--text-muted); font-size: 12px; }
+.rd-heading-icon { margin-top: 5px; font-size: 15px; color: var(--text-muted); }
+.rd-link { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; padding: 4px 0; color: var(--text-link); font-size: 12px; font-weight: 600; }
+.rd-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+/* The four figures. */
+.rd-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; list-style: none; padding: 0; margin: 0; }
+.rd-kpi { position: relative; display: flex; flex-direction: column; min-height: 201px; padding: 20px 18px; overflow: hidden; }
+.rd-kpi::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 3px; background: var(--chart-1); }
+.rd-kpi-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 9px; min-height: 38px; }
+.rd-kpi-heading h2 { color: var(--text-secondary); font-size: 12.5px; font-weight: 500; line-height: 1.45; }
+.rd-icon-tile { display: grid; place-items: center; flex-shrink: 0; width: 30px; height: 30px; border-radius: 8px; background: var(--primary); color: var(--text-on-primary); font-size: 13px; }
+.rd-kpi-value { margin-top: 15px; color: var(--text-primary); font-size: clamp(28px, 2.3vw, 34px); font-weight: 600; line-height: 1.1; letter-spacing: -1px; overflow-wrap: anywhere; }
+.rd-money-minor { font-size: 0.55em; color: var(--text-muted); vertical-align: 0.35em; letter-spacing: -0.3px; }
+.rd-kpi-comparison { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 12px; color: var(--text-muted); font-size: 11px; }
+.rd-kpi-note { margin-top: 9px; font-size: 11px; color: var(--text-muted); line-height: 1.6; }
+
+/* Hours by task: seven columns, and the key that carries the words. */
+.rd-tasks { display: flex; flex-direction: column; }
+.rd-task-bars { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 9px; margin: 4px 0 22px; padding: 0; list-style: none; }
+.rd-task-bars li { min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.rd-task-track { width: 100%; height: 159px; display: flex; justify-content: center; align-items: flex-end; border-bottom: 1px solid var(--divider); }
+.rd-task-column { display: block; width: 100%; max-width: 28px; background: var(--task-color); border-radius: 6px 6px 0 0; }
+.rd-task-icon { font-size: 12px; color: var(--text-secondary); }
+.rd-task-legend { display: flex; flex-direction: column; gap: 10px; list-style: none; padding: 0; margin: 0; }
+.rd-task-legend li { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: start; gap: 9px; color: var(--text-secondary); font-size: 11.5px; line-height: 1.5; }
+.rd-task-legend .rd-task-icon { margin-top: 2px; justify-content: center; }
+.rd-task-legend strong { color: var(--text-primary); font-size: 12px; font-weight: 600; }
+.rd-task-unit { font-size: 11px; font-weight: 400; color: var(--text-muted); }
+.rd-task-basis { margin-top: auto; padding-top: 17px; font-size: 11px; color: var(--text-muted); line-height: 1.6; }
+
+/* The rail: the period (Home), the goal and what stands out. */
+.rd-rail { display: flex; flex-direction: column; gap: 19px; min-width: 0; }
+.rd-rail-heading { margin: 3px 0 -6px; padding-left: 2px; font-size: 15px; color: var(--text-link); font-weight: 600; letter-spacing: -0.25px; }
+.rd-period { padding: 25px 21px; }
+.rd-period-heading { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.rd-period-heading h2 { font-size: 13px; font-weight: 600; color: var(--text-link); }
+.rd-period-heading svg { color: var(--text-secondary); }
+.rd-period-dates { margin-top: 16px; color: var(--text-primary); font-size: 18px; font-weight: 500; letter-spacing: -0.5px; line-height: 1.5; }
+.rd-period-before { border-top: 1px solid var(--divider); margin-top: 17px; padding-top: 15px; font-size: 11px; color: var(--text-muted); line-height: 1.7; }
+.rd-period-before p { margin-top: 3px; color: var(--text-secondary); font-size: 12px; }
+.rd-period-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin-top: 16px; }
+.rd-period-status { font-size: 11px; color: var(--text-muted); }
+
+.rd-goal { border-radius: 22px; padding: 22px 21px; background: var(--summary-b-bg); color: var(--summary-b-text); }
+.rd-goal-heading { display: flex; align-items: center; gap: 8px; }
+.rd-goal-heading h2 { font-size: 12.5px; font-weight: 500; }
+.rd-goal-icon { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 8px; background: var(--summary-b-chip); font-size: 13px; }
+.rd-goal-figure { margin-top: 22px; display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; }
+.rd-goal-figure > span { font-size: 47px; font-weight: 300; line-height: 1; letter-spacing: -1.5px; }
+.rd-goal-figure p { font-size: 12px; }
+.rd-goal-progress { margin-top: 23px; font-size: 11px; }
+.rd-goal-track { margin-top: 8px; height: 5px; border-radius: 4px; background: var(--summary-b-chip); overflow: hidden; }
+.rd-goal-track span { display: block; height: 100%; border-radius: inherit; background: var(--summary-b-text); }
+.rd-goal-target { margin-top: 10px; font-size: 11px; line-height: 1.7; }
+.rd-goal-pace { display: flex; align-items: flex-start; gap: 7px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--summary-b-chip); font-size: 12px; font-weight: 500; line-height: 1.6; }
+.rd-goal-pace > span { margin-top: 3px; font-size: 12px; flex-shrink: 0; }
+.rd-goal-edit { display: block; margin-top: 14px; padding: 6px 0; font-size: 12px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.rd-canvas .rd-goal-edit:focus-visible { outline-color: var(--summary-b-text); }
+
+.rd-insight { padding: 21px; }
+.rd-insight-heading { display: flex; gap: 9px; align-items: center; }
+.rd-insight-icon { width: 28px; height: 28px; display: grid; place-items: center; flex-shrink: 0; border-radius: 8px; background: var(--primary-soft); color: var(--text-link); font-size: 13px; }
+.rd-insight h2 { color: var(--text-link); font-size: 13px; font-weight: 600; letter-spacing: -0.2px; }
+.rd-insight-copy { color: var(--text-secondary); font-size: 12.5px; line-height: 1.8; margin-top: 15px; }
+.rd-insight-note { color: var(--text-muted); font-size: 11px; line-height: 1.6; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--divider); }
+
+/* Recent activity (Home). */
+.rd-activity { padding: 24px; }
+.rd-activity .rd-card-heading { margin-bottom: 8px; }
+.rd-activity-list { list-style: none; padding: 0; margin: 0; }
+.rd-activity-row { display: grid; grid-template-columns: 39px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 14px 0; }
+.rd-activity-row + .rd-activity-row { border-top: 1px solid var(--divider); }
+.rd-activity-icon { width: 39px; height: 39px; border-radius: 50%; display: grid; place-items: center; flex-shrink: 0; color: var(--text-on-primary); background: var(--primary); font-size: 14px; }
+.rd-activity-icon.rd-activity-denied { color: var(--warning); background: var(--warning-soft); }
+.rd-activity-icon.rd-activity-failed { color: var(--error); background: var(--error-soft); }
+.rd-activity-label { font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
+.rd-activity-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 4px; font-size: 11.5px; color: var(--text-muted); overflow-wrap: anywhere; }
+.rd-status { font-size: 11px; font-weight: 600; border-radius: 5px; padding: 1px 7px; }
+.rd-status-denied { color: var(--warning); background: var(--warning-soft); }
+.rd-status-failed { color: var(--error); background: var(--error-soft); }
+.rd-activity-time { color: var(--text-muted); font-size: 11.5px; white-space: nowrap; }
+.rd-activity-note { padding: 18px 0 8px; font-size: 12.5px; color: var(--text-muted); }
+.rd-activity-empty { display: flex; align-items: center; gap: 16px; padding: 18px 0 8px; }
+.rd-activity-empty p:first-child { font-size: 13px; font-weight: 500; }
+.rd-activity-empty p:last-child { margin-top: 4px; font-size: 12px; line-height: 1.6; color: var(--text-muted); }
+
+/* --- one short settle on load: 320ms, staggered 0–120ms, done by 440ms ----- */
+.rd-enter { animation: rd-enter 320ms cubic-bezier(0.22, 1, 0.36, 1) both; animation-delay: var(--enter-delay, 0ms); }
+.rd-chart { --enter-delay: 90ms; }
+.rd-tasks { --enter-delay: 105ms; }
+.rd-period { --enter-delay: 30ms; }
+.rd-goal { --enter-delay: 70ms; }
+.rd-insight { --enter-delay: 100ms; }
+.rd-activity { --enter-delay: 120ms; }
+@keyframes rd-enter { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+/* The data inside each card follows it in. Words that sit under a figure
+   settle once the figure has counted most of the way; the goal bar fills from
+   empty; the task columns rise one after another; the activity rows step in.
+   Fill-mode backwards (not both), so a later refresh can still glide the bar
+   and the columns to their new size through the transitions. */
+.rd-late { animation: rd-enter 400ms cubic-bezier(0.22, 1, 0.36, 1) both; animation-delay: calc(var(--enter-delay, 0ms) + 380ms); }
+.rd-goal-track span { transition: width 0.7s cubic-bezier(0.22, 1, 0.36, 1); animation: rd-fill 0.9s cubic-bezier(0.22, 1, 0.36, 1) 0.25s backwards; }
+@keyframes rd-fill { from { width: 0; } }
+.rd-task-column { transform-origin: 50% 100%; transition: height 0.6s cubic-bezier(0.22, 1, 0.36, 1); animation: rd-rise 0.6s cubic-bezier(0.22, 1, 0.36, 1) backwards; animation-delay: calc(var(--enter-delay, 0ms) + 120ms + var(--i, 0) * 45ms); }
+@keyframes rd-rise { from { transform: scaleY(0); } }
+.rd-activity-row { animation: rd-enter 360ms cubic-bezier(0.22, 1, 0.36, 1) both; animation-delay: calc(var(--i, 0) * 55ms); }
+@media (prefers-reduced-motion: reduce) {
+  .rd-canvas *, .rd-canvas *::before, .rd-canvas *::after { animation: none !important; transition: none !important; }
+}
+
+/* --- medium: two columns, the rail becomes a row under the pair ------------- */
+@container results (max-width: 999px) {
+  .results-overview { grid-template-columns: minmax(0, 1.7fr) minmax(230px, 1fr); }
+  .rd-kpis { grid-column: 1 / -1; gap: 12px; }
+  .results-overview > .rd-rail,
+  .results-overview:not(:has(> .rd-activity)) > .rd-rail {
+    grid-column: 1 / -1; grid-row: 3;
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); align-items: start;
+  }
+  .rd-rail-heading { display: none; }
+  .rd-activity { grid-column: 1 / -1; grid-row: 4; }
+  .rd-kpi { padding: 18px 14px; }
+  .rd-kpi-heading { flex-direction: column-reverse; gap: 10px; }
+  .rd-kpi-heading h2 { min-height: 36px; }
+  .rd-kpi-value { font-size: 27px; }
+}
+
+/* --- narrow: one column; the chart leads -------------------------------------- */
+@container results (max-width: 699px) {
+  .results-overview { display: flex; flex-direction: column; gap: 15px; }
+  .results-overview > * { width: 100%; }
+  .rd-chart { order: 0; }
+  .rd-tasks { order: 1; }
+  .rd-kpis { order: 2; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px; }
+  .results-overview > .rd-rail, .results-overview:not(:has(> .rd-activity)) > .rd-rail { order: 3; display: flex; flex-direction: column; align-items: stretch; gap: 15px; }
+  .rd-activity { order: 4; }
+  .rd-card { padding: 20px; border-radius: 20px; }
+  .rd-kpi { min-height: 0; padding: 20px; }
+  .rd-kpi-heading { flex-direction: row; }
+  .rd-kpi-heading h2 { min-height: 0; }
+  .rd-task-track { height: 150px; }
+  .rd-goal { padding: 24px; }
+  .rd-goal-figure > span { font-size: 51px; }
+  .rd-period-dates { font-size: 20px; }
+  .rd-activity-row { grid-template-columns: 36px minmax(0, 1fr); gap: 4px 12px; }
+  .rd-activity-row .rd-activity-icon { grid-row: 1 / 3; align-self: start; width: 36px; height: 36px; }
+  .rd-activity-time { grid-column: 2; font-size: 11px; }
+  .rd-activity-empty { align-items: flex-start; gap: 12px; }
+}
+@container results (max-width: 479px) {
+  .rd-kpis { grid-template-columns: minmax(0, 1fr); }
+  .rd-kpi-value { font-size: 35px; margin-top: 12px; }
+  .rd-card-heading { flex-wrap: wrap; }
+}

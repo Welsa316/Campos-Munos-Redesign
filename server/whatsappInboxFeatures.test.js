@@ -127,12 +127,12 @@ async function fetchFile(id, { cookie = cookies.front } = {}) {
 }
 
 // A message as the webhook stores it. raw is Meta's message object.
-async function inbound(phone, messageType, raw, { name = 'Cliente', at = new Date() } = {}) {
+async function inbound(phone, messageType, raw, { name = 'Cliente', at = new Date(), numberId = null } = {}) {
   const id = `wamid.IN.${phone}.${Math.random().toString(36).slice(2)}`
   const { recordEvent } = await import('./db/whatsappEvents.js')
   await recordEvent({
     key: `message:${id}`, kind: 'message', messageId: id, status: null, from: phone, contactName: name, recipient: null,
-    messageType, phoneNumberId: null, displayPhoneNumber: null, wabaId: null, timestamp: at, raw,
+    messageType, phoneNumberId: numberId, displayPhoneNumber: null, wabaId: null, timestamp: at, raw,
   })
 }
 const text = (phone, body, opts) => inbound(phone, 'text', { text: { body } }, opts)
@@ -141,6 +141,39 @@ const convId = async (phone) => Number((await db.query('SELECT id FROM wa_conver
 const thread = async (phone, cookie) => (await call('GET', `/api/whatsapp/conversations/${await convId(phone)}`, { cookie })).json
 const search = async (q, label) => (await call('POST', '/api/whatsapp/conversations/search', { body: { q, label } })).json
 const key = () => `k-${Math.random().toString(36).slice(2)}-${Date.now()}`
+
+// --- Which firm number answers ---------------------------------------------------
+
+test('a reply goes out from the firm number the client last wrote to, and their files are fetched from it', { skip: SKIP }, async () => {
+  const phone = '15045553001'
+  const MAIN = '111853225061046'
+  const REMINDERS = '222853225061046'
+  await text(phone, 'Hola', { numberId: MAIN, at: new Date(Date.now() - 60_000) })
+  // The client answers a payment reminder, which came from the other number.
+  atMeta.set('RECEIPT1', { ok: true, bytes: PNG, mimeType: 'image/png' })
+  await inbound(phone, 'image', { image: { id: 'RECEIPT1', mime_type: 'image/png' } }, { numberId: REMINDERS })
+
+  const asked = []
+  const original = sender.downloadMedia
+  sender.downloadMedia = async (id, opts) => { asked.push(opts?.from); return original(id, opts) }
+  try { assert.deepEqual(await copy(), { copied: 1, failed: 0 }) } finally { sender.downloadMedia = original }
+  assert.deepEqual(asked, [REMINDERS])
+
+  sent.length = 0
+  uploaded.length = 0
+  const id = await convId(phone)
+  assert.equal((await call('POST', `/api/whatsapp/conversations/${id}/messages`, { body: { body: 'Recibido', clientKey: key() } })).status, 201)
+  const up = await upload(PDF, 'Recibo.pdf')
+  assert.equal((await call('POST', `/api/whatsapp/conversations/${id}/messages`, { body: { body: '', clientKey: key(), mediaId: up.json.id } })).status, 201)
+  assert.deepEqual(sent.map((m) => m.from), [REMINDERS, REMINDERS])
+  assert.deepEqual(uploaded.map((f) => f.from), [REMINDERS])
+
+  // When they write to the main number again, the answer follows them there.
+  await text(phone, 'Otra pregunta', { numberId: MAIN })
+  sent.length = 0
+  await call('POST', `/api/whatsapp/conversations/${id}/messages`, { body: { body: 'Dígame', clientKey: key() } })
+  assert.deepEqual(sent.map((m) => m.from), [MAIN])
+})
 
 // --- Files clients send ----------------------------------------------------------
 

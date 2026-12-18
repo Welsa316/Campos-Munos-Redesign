@@ -30,7 +30,7 @@ test('an account is offered only what it may open, the section it is on included
 test("the administrator's own sections are drawn apart, and only for an administrator", () => {
   const admin = sectionGroups(holders(resolveCapabilities({ role: 'admin' })))
   assert.deepEqual(admin.map((g) => g.key), ['work', 'admin'])
-  assert.deepEqual(admin[1].items.map((s) => s.key), ['integrations', 'team', 'activity', 'test-channel'])
+  assert.deepEqual(admin[1].items.map((s) => s.key), ['results', 'integrations', 'team', 'activity', 'test-channel'])
   const reception = sectionGroups(holders(resolveCapabilities({ role: 'receptionist' })))
   assert.deepEqual(reception.map((g) => g.key), ['work'], 'no empty administrator group')
 })

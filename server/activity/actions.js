@@ -63,6 +63,13 @@ export const ACTIONS = {
 
   // The weekly digest (administrator): only the test send changes anything
   'POST /api/digest/test': { key: 'digest.test_sent', label: 'Sent themselves a test of the weekly digest' },
+  // Results (administrator): the minutes each task is counted at, and the monthly goal
+  'PUT /api/results/settings': { key: 'results.settings_changed', label: 'Changed how the Results page counts time saved',
+    details: (req) => ({
+      // The log keeps plain values only: the tasks as one line of text.
+      tasks: body(req).minutes && typeof body(req).minutes === 'object' ? Object.keys(body(req).minutes).slice(0, 20).join(', ') : undefined,
+      goalHours: Number.isInteger(body(req).goalHours) ? body(req).goalHours : undefined,
+    }) },
 
   // Test channel (administrator only): test forms kept out of the inbox
   'POST /api/test-channel/link': { key: 'test_channel.link', label: 'Made a test link for the website forms' },
@@ -167,15 +174,8 @@ export const ACTIONS = {
   'POST /api/billing/imports/:id/approve': { key: 'billing.import_approved', label: 'Approved an eImmigration import', entity: 'import' },
   'POST /api/billing/imports/:id/cancel': { key: 'billing.import_cancelled', label: 'Cancelled an eImmigration import', entity: 'import' },
   'GET /api/billing/imports/:id/exceptions.csv': { key: 'billing.import_exceptions', label: 'Downloaded an import’s exceptions', entity: 'import' },
-  'POST /api/billing/matching/:clientId': { key: 'billing.linked', label: 'Linked a client to a monday.com item', entity: 'client',
-    details: (req) => ({ itemId: body(req).mondayItemId }) },
-  'DELETE /api/billing/matching/:clientId/:itemId': { key: 'billing.unlinked', label: 'Unlinked a client from a monday.com item', entity: 'client' },
-  'POST /api/billing/monday/check': { key: 'monday.checked', label: 'Checked the monday.com connection' },
-  'PUT /api/billing/monday/config': { key: 'monday.mapping_saved', label: 'Changed the monday.com board and columns',
-    details: (req) => ({ boardId: body(req).boardId }) },
-  'POST /api/billing/monday/sync/preview': { key: 'monday.sync_previewed', label: 'Previewed the monday.com sync' },
-  'POST /api/billing/monday/sync/:jobId/apply': { key: 'monday.sync_applied', label: 'Applied the monday.com sync', entity: 'sync' },
   'POST /api/billing/reminders/evaluate': { key: 'reminders.drafted', label: 'Drafted payment reminders' },
+  'POST /api/billing/reminders/clear-cancelled': { key: 'reminders.started_over', label: 'Cleared cancelled payment reminders and drafted again' },
   'POST /api/billing/reminders/approve': { key: 'reminders.approved', label: 'Approved payment reminders',
     details: (req) => ({ count: count(body(req).ids) }) },
   'POST /api/billing/reminders/:id/cancel': { key: 'reminders.cancelled', label: 'Cancelled a payment reminder', entity: 'reminder' },

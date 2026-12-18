@@ -53,3 +53,32 @@ test('mock deps pass through', async () => {
   await p.flushReceipts()
   assert.deepEqual(seen, ['delivered', 'read'])
 })
+
+test('payment reminders can go out from their own number; the Inbox stays on the main one', async () => {
+  const REM = '209876543210987'
+  const urls = []
+  const fetchImpl = async (url) => {
+    urls.push(String(url))
+    return new Response(JSON.stringify({ messages: [{ id: 'wamid.X' }] }), { status: 200 })
+  }
+  const send = (p, extra = {}) => p.sendTemplate({ to: '15045550101', templateName: 'payment_due_soon', languageCode: 'es', bodyParams: ['a'], idempotencyKey: 'k', ...extra })
+  const env = { ...META, WHATSAPP_REMINDERS_PHONE_NUMBER_ID: ` ${REM} ` }
+
+  await send(createWhatsAppProvider(env, { fetchImpl, sender: 'reminders' }))
+  await send(createWhatsAppProvider(env, { fetchImpl }))
+  // Unset: reminders use the main number, as before.
+  await send(createWhatsAppProvider(META, { fetchImpl, sender: 'reminders' }))
+  assert.deepEqual(urls.map((u) => u.split('/')[4]), [REM, META.WHATSAPP_PHONE_NUMBER_ID, META.WHATSAPP_PHONE_NUMBER_ID])
+
+  // Either sender can still answer from the other number when told to.
+  urls.length = 0
+  await send(createWhatsAppProvider(env, { fetchImpl }), { from: REM })
+  await send(createWhatsAppProvider(env, { fetchImpl, sender: 'reminders' }), { from: META.WHATSAPP_PHONE_NUMBER_ID })
+  assert.deepEqual(urls.map((u) => u.split('/')[4]), [REM, META.WHATSAPP_PHONE_NUMBER_ID])
+})
+
+test('a malformed reminders number or an unknown sender is a configuration error', () => {
+  assert.throws(() => createWhatsAppProvider({ ...META, WHATSAPP_REMINDERS_PHONE_NUMBER_ID: '+1 504 555 0101' }, { sender: 'reminders' }), WhatsAppConfigError)
+  assert.throws(() => createWhatsAppProvider({ ...META, WHATSAPP_REMINDERS_PHONE_NUMBER_ID: 'abc' }), WhatsAppConfigError)
+  assert.throws(() => createWhatsAppProvider(META, { sender: 'billing' }), WhatsAppConfigError)
+})

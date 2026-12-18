@@ -4,12 +4,12 @@
   <div v-show="!mobileMenuOpen" class="fixed bottom-4 left-4 right-4 z-[145] flex items-center gap-2.5">
     <!-- Call Us — primary, keeps Juan's face. Gradient + inset highlight + layered
          shadow give it real depth (was a flat, cartoony fill). -->
-    <a href="tel:+15049106508"
+    <a :href="phoneHref"
       class="group relative flex-1 min-w-0 flex items-center justify-center pl-14 pr-5 py-3.5 rounded-full text-white
         bg-gradient-to-b from-brand-navy-light to-brand-navy-dark ring-1 ring-white/10
         shadow-[inset_0_1px_0_rgba(255,255,255,0.3),inset_0_-3px_9px_rgba(0,0,0,0.3),0_10px_26px_rgba(0,45,102,0.5),0_3px_8px_rgba(0,0,0,0.22)]
         active:scale-[0.98] active:shadow-[inset_0_2px_6px_rgba(0,0,0,0.4)] transition-transform"
-      :aria-label="$t('mobileContact.callLabel')">
+      :aria-label="$t('mobileContact.callLabel', { phone: phoneText })">
       <!-- Juan's face overlapping the left edge (Morgan & Morgan style) -->
       <span class="absolute -left-1 top-1/2 -translate-y-1/2 w-[3.4rem] h-[3.4rem] rounded-full overflow-hidden ring-[3px] ring-white shadow-md bg-white">
         <img src="/JuanChatBubble.png" alt="" class="w-full h-full object-cover" />
@@ -49,6 +49,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useMobileMenu } from '../composables/useMobileMenu.js'
+import { phoneText, phoneHref } from '../composables/usePhone.js'
 
 const { locale } = useI18n()
 const isSpanish = computed(() => locale.value === 'es')

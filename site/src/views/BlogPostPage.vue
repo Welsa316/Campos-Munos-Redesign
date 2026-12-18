@@ -158,9 +158,9 @@
                 class="inline-flex items-center justify-center gap-3 bg-white text-brand-navy font-ui font-bold tracking-wider text-base px-8 py-4 rounded-xl btn-magnetic">
                 {{ $t('home.consultaBtn') }} <i class="fa-solid fa-arrow-right text-sm" aria-hidden="true"></i>
               </router-link>
-              <a href="tel:+15049106508"
+              <a :href="phoneHref"
                 class="inline-flex items-center justify-center gap-3 border border-white/40 hover:border-white text-white font-ui font-medium tracking-wider text-base px-8 py-4 rounded-xl transition-colors">
-                <i class="fa-solid fa-phone text-sm" aria-hidden="true"></i> (504) 910-6508
+                <i class="fa-solid fa-phone text-sm" aria-hidden="true"></i> {{ phoneText }}
               </a>
             </div>
           </div>
@@ -190,9 +190,9 @@
                 class="mt-5 flex items-center justify-center gap-2 bg-white text-brand-navy font-ui font-bold tracking-wider text-sm px-5 py-3.5 rounded-xl btn-magnetic">
                 {{ $t('home.consultaBtn') }} <i class="fa-solid fa-arrow-right text-xs" aria-hidden="true"></i>
               </router-link>
-              <a href="tel:+15049106508"
+              <a :href="phoneHref"
                 class="mt-3 flex items-center justify-center gap-2 font-ui text-sm text-white/80 hover:text-white transition-colors py-1">
-                <i class="fa-solid fa-phone text-xs" aria-hidden="true"></i> (504) 910-6508
+                <i class="fa-solid fa-phone text-xs" aria-hidden="true"></i> {{ phoneText }}
               </a>
             </div>
 
@@ -243,6 +243,7 @@ import {
 import NotFoundPage from './NotFoundPage.vue'
 import ClickToPlayVideo from '../components/ClickToPlayVideo.vue'
 import RichText from '../components/RichText.js'
+import { phoneText, phoneHref } from '../composables/usePhone.js'
 
 const props = defineProps({ slug: String })
 const { t, locale } = useI18n()

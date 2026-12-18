@@ -37,6 +37,9 @@ export const SITE_CSP = {
       // remarketing scripts from these two hosts.
       'https://googleads.g.doubleclick.net',
       'https://www.googleadservices.com',
+      // Google Ads website call tracking: gtag loads its loader and the
+      // number-swapping script from here (composables/usePhone.js).
+      'https://www.gstatic.com',
     ],
     'script-src-elem': [
       "'self'",
@@ -51,6 +54,9 @@ export const SITE_CSP = {
       // remarketing scripts from these two hosts.
       'https://googleads.g.doubleclick.net',
       'https://www.googleadservices.com',
+      // Google Ads website call tracking: gtag loads its loader and the
+      // number-swapping script from here (composables/usePhone.js).
+      'https://www.gstatic.com',
     ],
     'connect-src': [
       "'self'",

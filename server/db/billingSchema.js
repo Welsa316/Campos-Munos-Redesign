@@ -374,6 +374,54 @@ export const BILLING_SCHEMA_SQL = `
     detail JSONB NOT NULL DEFAULT '{}',
     checked_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );
+
+  -- Autopay. The invoice says whether the client is enrolled (from the
+  -- report's Autopay column; NULL when the report does not say). Each rule
+  -- says what an enrolled client gets: the same message, another template,
+  -- or nothing. When the setting is first added, the "due soon" rules send
+  -- the firm's autopay reminder instead of the payment-link one (the firm's
+  -- Payment Plan WhatsApp Messages, message 2); the overdue rules keep their
+  -- message, as the firm sends "payment not received" to everyone outstanding.
+  ALTER TABLE billing_invoices ADD COLUMN IF NOT EXISTS autopay BOOLEAN;
+  DO $$
+  BEGIN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                    WHERE table_name = 'billing_reminder_rules' AND column_name = 'autopay_action') THEN
+      ALTER TABLE billing_reminder_rules ADD COLUMN autopay_action VARCHAR(10) NOT NULL DEFAULT 'same'
+        CHECK (autopay_action IN ('same', 'template', 'skip'));
+      ALTER TABLE billing_reminder_rules ADD COLUMN autopay_template_key VARCHAR(40);
+      UPDATE billing_reminder_rules SET autopay_action = 'template', autopay_template_key = 'payment_autopay_reminder'
+        WHERE action = 'whatsapp' AND template_key = 'payment_due_soon';
+    END IF;
+  END $$;
+
+  -- How this month stands on a payment plan, from a monthly payment-plan
+  -- report ("Paid This Month" and a due day such as "15th"): this month's
+  -- installment date and what was paid towards it. NULL for any other report.
+  ALTER TABLE billing_invoices ADD COLUMN IF NOT EXISTS month_due_date DATE;
+  ALTER TABLE billing_invoices ADD COLUMN IF NOT EXISTS paid_this_month_cents BIGINT;
+  -- The same report's own Status for the month (completed, paid, partial,
+  -- pending, outstanding), which staff sometimes set by hand over the
+  -- figures. When present it decides the status messages. NULL otherwise.
+  ALTER TABLE billing_invoices ADD COLUMN IF NOT EXISTS month_status VARCHAR(12)
+    CHECK (month_status IN ('completed', 'paid', 'partial', 'pending', 'outstanding'));
+
+  -- Status rules: drafted from where a client stands in the latest report
+  -- (plan completed, this month paid, partly paid, not received) instead of
+  -- a number of days around the due date. plan_status says which.
+  ALTER TABLE billing_reminder_rules ADD COLUMN IF NOT EXISTS plan_status VARCHAR(12)
+    CHECK (plan_status IN ('completed', 'paid', 'partial', 'outstanding'));
+  DO $$
+  BEGIN
+    IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'billing_reminder_rules_trigger_check'
+                AND pg_get_constraintdef(oid) NOT LIKE '%''status''%') THEN
+      ALTER TABLE billing_reminder_rules DROP CONSTRAINT billing_reminder_rules_trigger_check;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'billing_reminder_rules_trigger_check') THEN
+      ALTER TABLE billing_reminder_rules ADD CONSTRAINT billing_reminder_rules_trigger_check
+        CHECK (trigger IN ('before_due', 'after_due', 'status'));
+    END IF;
+  END $$;
 `
 
 export async function applyBillingSchema(db) {

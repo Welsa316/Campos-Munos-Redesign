@@ -5,7 +5,7 @@
     <div class="flex-1 overflow-y-auto overflow-x-hidden">
       <!-- lang: Home's words follow the language switch at the bottom left
            (components/LanguageSwitch.vue). -->
-      <div :lang="lang" class="min-h-full relative max-w-[1120px] mx-auto px-4 sm:px-8 pt-6 sm:pt-10 pb-10 flex flex-col gap-4 sm:gap-5 font-ui">
+      <div :lang="lang" :class="showsResults ? 'max-w-[1360px]' : 'max-w-[1120px]'" class="min-h-full relative mx-auto px-4 sm:px-8 pt-6 sm:pt-10 pb-10 flex flex-col gap-4 sm:gap-5 font-ui">
         <!-- Greeting, top left, no card. The words rise in letter by letter
              (SplitText); the picture and role line settle in around them. -->
         <div class="flex items-start justify-between gap-4 px-1">
@@ -40,8 +40,36 @@
 
         <AvatarPicker :visible="showAvatarPicker" :current="profile.avatar" @close="showAvatarPicker = false" @saved="updateProfile" />
 
+        <!-- The administrator's Home is the Results overview: what the portal
+             did this month and how it compares (modules/results/), with the
+             period and the latest activity. -->
+        <section v-if="showsResults" id="home-results" :aria-label="tr('home.heading')" class="mt-1">
+          <ResultsOverview v-if="results && !results.error" :data="results" :chart-title="tr('home.heading')"
+            :show-activity="can('activity.view')" :activity="activity" :activity-failed="activityFailed" :activity-now="activityNow">
+            <template #rail-top>
+              <section class="rd-card rd-period rd-enter" aria-labelledby="home-period">
+                <div class="rd-period-heading">
+                  <h2 id="home-period" class="font-ui">{{ tr('period.label') }}</h2>
+                  <FaIcon name="clock" class="text-[13px]" />
+                </div>
+                <p class="rd-period-dates tabular-nums">{{ rangeText(results.current.from, results.current.to, locale) }}</p>
+                <div class="rd-period-before">
+                  <span>{{ tr('period.before') }}</span>
+                  <p class="tabular-nums">{{ rangeText(results.previous.from, results.previous.to, locale) }}</p>
+                </div>
+                <div class="rd-period-foot">
+                  <router-link :to="{ name: 'Results' }" class="rd-link">{{ tr('home.open') }}<FaIcon name="arrow-right" class="text-[10px]" /></router-link>
+                  <span role="status" class="rd-period-status">{{ refreshing ? tr('home.updating') : '' }}</span>
+                </div>
+              </section>
+            </template>
+          </ResultsOverview>
+          <div v-else-if="results?.error" class="bg-white rounded-2xl ring-1 ring-gray-200"><LoadError :message="tr('load_failed')" @retry="loadResults" /></div>
+          <p v-else class="bg-white rounded-2xl ring-1 ring-gray-200 py-16 text-center text-sm text-gray-500" role="status">{{ tr('loading') }}</p>
+        </section>
+
         <!-- The two figures that need someone today. Asymmetric on purpose. -->
-        <RiseIn v-if="summaries.length" :delay="0.15" :stagger="0.12" class="grid grid-cols-1 md:grid-cols-12 gap-3 sm:gap-4">
+        <RiseIn v-if="!showsResults && summaries.length" :delay="0.15" :stagger="0.12" class="grid grid-cols-1 md:grid-cols-12 gap-3 sm:gap-4">
           <router-link v-for="s in summaries" :key="s.key" :to="s.to" :class="[s.bg, s.span]" v-glass-light
             class="group relative glass glass-interactive rounded-[24px] p-5 sm:p-6 min-h-[168px] flex flex-col justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-brand-navy">
             <div class="flex items-start justify-between gap-3">
@@ -63,11 +91,14 @@
         </RiseIn>
 
         <!-- What is waiting for me: callback reminders and new website messages. -->
-        <RiseIn v-if="canAny('calls.view', 'crm.view', 'whatsapp.view', 'sms.view')" :delay="0.25" :duration="0.45" :distance="10" class="mt-2">
+        <RiseIn v-if="!showsResults && canAny('calls.view', 'crm.view', 'whatsapp.view', 'sms.view')" :delay="0.25" :duration="0.45" :distance="10" class="mt-2">
           <MyFollowUps />
         </RiseIn>
 
         <!-- Sections, side by side. -->
+        <!-- Everyone else gets their sections as cards; the administrator's
+             Home is Results alone (the rail has the sections). -->
+        <template v-if="!showsResults">
         <p class="mt-2 px-1 text-[17px] font-semibold tracking-tight text-gray-900">{{ t('goto') }}</p>
         <!-- The row always fills its width: one or two big cards, three or
              four standard, five or more compact (a short last row stretches). -->
@@ -91,6 +122,7 @@
           </TiltedCard>
         </RiseIn>
         <p v-else class="text-sm text-gray-600 bg-white rounded-3xl px-5 py-4">{{ t('cards.empty') }}</p>
+        </template>
 
         <footer class="mt-4 px-1 flex items-center gap-1.5 text-[13px] tracking-tight">
           <span class="font-semibold text-gray-800">Campos Muños Law</span>
@@ -122,12 +154,31 @@ import AvatarPicker from '../components/AvatarPicker.vue'
 import MyFollowUps from '../modules/reminders/MyFollowUps.vue'
 import { usePortalLang } from '../composables/usePortalLang.js'
 import { roleLabel } from '../i18n/dashboard.js'
+import { useT } from '../i18n/translator.js'
+import { RESULTS } from '../i18n/results.js'
+import LoadError from '../components/LoadError.vue'
+import ResultsOverview from '../modules/results/ResultsOverview.vue'
+import { readLast, saveLast } from '../modules/results/lastSeen.js'
+import { rangeText } from '../modules/results/format.js'
+import { recentActivity } from '../modules/results/recentActivity.js'
 
 const { adminEmail, profile, can, canAny, updateProfile } = useAuth()
 // The inbox is one place for three channels: an account with any of them has it.
 const readsInbox = computed(() => canAny('crm.view', 'whatsapp.view', 'sms.view'))
 const { get } = useApi()
 const { lang, t } = usePortalLang()
+const { t: tr } = useT(RESULTS)
+// Administrators (results.view) see what the portal did instead of today's
+// call and message figures and their follow-up list.
+const showsResults = computed(() => can('results.view'))
+// GET /api/results, this month so far. Shown at once from the last visit
+// (lastSeen.js) and refreshed behind it.
+const results = ref(showsResults.value ? readLast(adminEmail.value)?.data ?? null : null)
+const refreshing = ref(false)
+// The latest lines of the activity log, beside the results (null while loading).
+const activity = ref(null)
+const activityFailed = ref(false)
+const activityNow = ref(Date.now())
 const locale = computed(() => (lang.value === 'es' ? 'es-US' : 'en-US'))
 const showAvatarPicker = ref(false)
 const avatarSize = typeof window !== 'undefined' && window.innerWidth >= 640 ? 64 : 56
@@ -333,8 +384,28 @@ const withRetry = (fn) => fn().catch(() => new Promise((r) => setTimeout(r, 4000
 // Kept alive between sections (App.vue): coming back shows the figures at
 // once and refreshes them in the background. A failed background refresh
 // keeps the figures already shown.
+function loadResults() {
+  refreshing.value = true
+  withRetry(() => get('/api/results'))
+    .then((d) => { results.value = d; saveLast(adminEmail.value, d) })
+    // Figures already on screen stay; only an empty Home says it failed.
+    .catch(() => { if (!(results.value && !results.value.error)) results.value = { error: true } })
+    .finally(() => { refreshing.value = false })
+}
+function loadActivity() {
+  activityFailed.value = false
+  withRetry(() => get('/api/activity'))
+    .then((d) => { activityNow.value = Date.now(); activity.value = recentActivity(d.items, (key) => tr(key)) })
+    // Rows already on screen stay; only an empty card says it failed.
+    .catch(() => { if (!activity.value) activityFailed.value = true })
+}
 function loadFigures({ quiet = false } = {}) {
   const failed = (current) => (quiet && current && !current.error ? current : { error: true })
+  if (showsResults.value) {
+    loadResults()
+    if (can('activity.view')) loadActivity()
+    return
+  }
   if (showsBillingFigures.value) {
     withRetry(() => get('/api/billing/overview')).then((d) => { billing.value = d }).catch(() => { billing.value = failed(billing.value) })
   }

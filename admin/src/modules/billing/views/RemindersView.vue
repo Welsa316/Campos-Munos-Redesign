@@ -40,6 +40,21 @@
           {{ t('approve_selected', { count: selected.size || '' }) }}
         </button>
       </header>
+      <!-- Start over: a cancelled reminder blocks its payment and stage for
+           good, so clearing the ones nobody received lets them be drafted
+           again. Only people who change the reminder setup see it. -->
+      <header v-if="canConfigure && view === 'cancelled' && clearable > 0" class="px-5 py-3 border-b border-gray-100 space-y-3">
+        <div class="flex flex-wrap items-center gap-3">
+          <p class="text-xs font-ui text-gray-700 flex-1 min-w-[16rem] leading-relaxed">{{ t('startover.note', { count: clearable }) }}</p>
+          <button @click="confirmingStartOver = true" :disabled="Boolean(busy)" :aria-expanded="confirmingStartOver"
+            class="min-h-11 sm:min-h-0 px-3 py-2 rounded-lg text-xs font-ui font-semibold text-brand-navy ring-1 ring-brand-navy/30 hover:bg-brand-surface disabled:opacity-50">
+            <FaIcon v-if="busy === 'startover'" name="spinner" spin class="mr-1" />{{ t('startover.action') }}
+          </button>
+        </div>
+        <ConfirmInline v-if="confirmingStartOver" :title="t('startover.title', { count: clearable })" :body="t('startover.body')"
+          :confirm-label="t('startover.confirm')" :cancel-label="t('cancel')" :busy="Boolean(busy)"
+          @confirm="startOver" @cancel="confirmingStartOver = false" />
+      </header>
       <p v-if="loading && !data" class="p-8 text-center text-sm text-gray-500 font-ui">{{ t('loading') }}</p>
       <p v-else-if="!list.length" class="p-8 text-center text-sm text-gray-500 font-ui">{{ t(`empty.${view}`) }}</p>
       <ul v-else class="divide-y divide-gray-100">
@@ -50,10 +65,17 @@
           <div>
             <p class="text-sm font-medium text-gray-900">{{ r.client_name || '—' }}</p>
             <p class="text-gray-500">{{ r.external_invoice_id }} · {{ money(r.balance_cents) }} · {{ t('due_on', { date: shortDate(r.due_date) }) }}</p>
-            <p class="text-gray-500">{{ ruleName(r.rule_key) }}<span v-if="r.to_phone"> · {{ r.to_phone }}</span> · {{ t(r.language === 'en' ? 'lang.en' : 'lang.es') }}</p>
+            <p class="text-gray-500">{{ ruleName(r.rule_key) }}<span v-if="r.to_phone"> · {{ r.to_phone }}</span> · {{ t(r.messages?.length > 1 ? 'lang.both' : r.language === 'en' ? 'lang.en' : 'lang.es') }}</p>
+            <p v-if="r.autopay" class="mt-1"><span class="inline-block rounded-full bg-brand-light ring-1 ring-gray-200 px-2 py-0.5 text-[11px] font-semibold text-brand-navy">{{ t('autopay_tag') }}</span></p>
           </div>
           <div class="col-start-2 lg:col-start-auto">
             <p v-if="r.action === 'staff_followup'" class="text-amber-800 bg-amber-50 rounded-lg px-3 py-2">{{ t('staff_followup_note') }}</p>
+            <ol v-else-if="r.messages?.length > 1" class="space-y-2" :aria-label="t('lang.both')">
+              <li v-for="m in r.messages" :key="m.language">
+                <p class="text-[11px] font-semibold text-gray-500">{{ t(m.language === 'en' ? 'lang.en' : 'lang.es') }}</p>
+                <p class="mt-0.5 text-gray-800 bg-brand-light ring-1 ring-gray-100 rounded-lg px-3 py-2 leading-relaxed whitespace-pre-line">{{ m.preview }}</p>
+              </li>
+            </ol>
             <p v-else class="text-gray-800 bg-brand-light ring-1 ring-gray-100 rounded-lg px-3 py-2 leading-relaxed whitespace-pre-line">{{ r.preview }}</p>
             <p v-if="r.state === 'unknown'" class="mt-2 text-amber-800">{{ r.last_error }}</p>
             <p v-else-if="r.state === 'failed'" class="mt-2 text-brand-red">{{ r.last_error }}</p>
@@ -66,6 +88,7 @@
             <button v-if="canAct && r.state === 'draft'" @click="approve([r.id])" :disabled="Boolean(busy)" class="px-3 py-1.5 rounded-lg bg-brand-navy text-white font-semibold hover:bg-brand-navy-dark">{{ t(r.action === 'staff_followup' ? 'mark_done' : 'approve') }}</button>
             <button v-if="canAct && ['draft', 'approved', 'unknown'].includes(r.state)" @click="ask(r, 'cancel')" :disabled="Boolean(busy)" :aria-expanded="isAsking(r, 'cancel')" class="px-3 py-1.5 rounded-lg text-gray-600 hover:text-brand-red hover:bg-red-50">{{ t('cancel') }}</button>
             <button v-if="canAct && r.state === 'failed' && r.last_error_retryable" @click="retry(r)" :disabled="Boolean(busy)" class="px-3 py-1.5 rounded-lg ring-1 ring-brand-navy/30 text-brand-navy font-semibold hover:bg-brand-surface">{{ t('retry') }}</button>
+            <button v-if="canConfigure && r.state === 'failed' && !r.last_error_retryable" @click="ask(r, 'retry_fixed')" :disabled="Boolean(busy)" :aria-expanded="isAsking(r, 'retry_fixed')" class="px-3 py-1.5 rounded-lg ring-1 ring-brand-navy/30 text-brand-navy font-semibold hover:bg-brand-surface">{{ t('retry_fixed') }}</button>
             <template v-if="canAct && r.state === 'unknown'">
               <button @click="ask(r, 'arrived')" :disabled="Boolean(busy)" :aria-expanded="isAsking(r, 'arrived')" class="px-3 py-1.5 rounded-lg ring-1 ring-green-600/40 text-green-800 font-semibold hover:bg-green-50">{{ t('it_arrived') }}</button>
               <button @click="ask(r, 'not_arrived')" :disabled="Boolean(busy)" :aria-expanded="isAsking(r, 'not_arrived')" class="px-3 py-1.5 rounded-lg ring-1 ring-gray-300 text-gray-700 hover:bg-gray-50">{{ t('it_did_not') }}</button>
@@ -133,11 +156,20 @@
               <input type="checkbox" v-model="r.enabled" @change="saveRule(r)" :disabled="Boolean(busy)" class="rounded border-gray-300" />
               <span class="text-gray-900 font-medium">{{ ruleName(r.key) }}</span>
             </label>
-            <label class="inline-flex items-center gap-2 text-gray-600">
+            <span v-if="r.trigger === 'status'" class="text-gray-600">{{ t('rules.on_report') }}</span>
+            <label v-else class="inline-flex items-center gap-2 text-gray-600">
               <input type="number" min="0" max="60" v-model.number="r.days" @change="saveRule(r)" :disabled="Boolean(busy)" class="w-16 px-2 py-1 rounded border border-gray-300 tabular-nums" :aria-label="t('rules.days_for', { rule: lang === 'es' ? ruleName(r.key) : String(r.label) })" />
               {{ t(r.trigger === 'before_due' ? 'rules.days_before' : 'rules.days_after') }}
             </label>
             <span class="text-gray-500 w-40">{{ r.action === 'staff_followup' ? t('rules.staff_task') : t('rules.template', { key: String(r.templateKey) }) }}</span>
+            <label v-if="r.action === 'whatsapp'" class="flex flex-col items-stretch gap-1 basis-full min-w-0 text-gray-600 sm:basis-auto sm:flex-row sm:items-center sm:gap-2">
+              {{ t('rules.autopay') }}
+              <select :value="autopayChoice(r)" @change="setAutopay(r, $event.target.value)" :disabled="Boolean(busy)" class="w-full min-w-0 px-2 py-1 rounded border border-gray-300 bg-white text-gray-900 sm:w-auto">
+                <option value="same">{{ t('rules.autopay_same') }}</option>
+                <option v-for="tpl in otherTemplates(r)" :key="tpl.key" :value="`template:${tpl.key}`">{{ t('rules.autopay_template', { key: tpl.key }) }}</option>
+                <option value="skip">{{ t('rules.autopay_skip') }}</option>
+              </select>
+            </label>
           </li>
         </ul>
       </section>
@@ -160,7 +192,7 @@
             </label>
             <button @click="saveTemplate(tpl)" :disabled="Boolean(busy)" class="ml-auto px-3 py-1.5 rounded-lg bg-brand-navy text-white text-xs font-ui font-semibold hover:bg-brand-navy-dark">{{ t('save') }}</button>
           </div>
-          <p class="text-[11px] font-ui text-gray-500">{{ t('tpl.blanks', { list: blanksOf(tpl) }) }}</p>
+          <p class="text-[11px] font-ui text-gray-500">{{ tpl.params?.length ? t('tpl.blanks', { list: blanksOf(tpl) }) : t('tpl.no_blanks') }}</p>
           <div class="grid grid-cols-[minmax(0,1fr)] md:grid-cols-2 gap-3">
             <div v-for="(l, tongue) in tpl.languages" :key="tongue">
               <label :for="`body-${tpl.key}-${tongue}`" class="text-[11px] font-ui font-semibold text-gray-700">{{ t(tongue === 'es' ? 'tpl.lang.es' : 'tpl.lang.en') }} ({{ l.code }})</label>
@@ -168,6 +200,16 @@
             </div>
           </div>
         </div>
+      </section>
+
+      <section class="bg-white rounded-xl ring-1 ring-gray-200 p-5 space-y-3" aria-labelledby="both-h">
+        <h2 id="both-h" class="text-sm font-ui font-semibold text-gray-900">{{ t('both.title') }}</h2>
+        <p v-if="setupStatus.section === 'both'" :role="setupStatus.ok ? 'status' : 'alert'" :class="setupStatus.ok ? 'text-green-700' : 'text-brand-red'" class="text-xs font-ui">{{ setupStatus.text }}</p>
+        <div class="flex flex-wrap items-center gap-3 text-xs font-ui text-gray-700">
+          <label class="inline-flex items-center gap-2"><input type="checkbox" v-model="both" class="rounded border-gray-300" />{{ t('both.label') }}</label>
+          <button @click="saveBoth" :disabled="Boolean(busy)" class="ml-auto px-3 py-1.5 rounded-lg bg-brand-navy text-white font-semibold hover:bg-brand-navy-dark">{{ t('save') }}</button>
+        </div>
+        <p class="text-xs font-ui text-gray-500 leading-relaxed">{{ t('both.note') }}</p>
       </section>
 
       <section class="bg-white rounded-xl ring-1 ring-gray-200 p-5 space-y-3" aria-labelledby="hours-h">
@@ -197,7 +239,7 @@ import { can } from '../../../composables/useAuth.js'
 const canAct = can('billing.reminders')
 const canConfigure = can('billing.configure')
 import { money as moneyIn, shortDate as dateIn } from '../format.js'
-import { ruleLabel, sendingHours, evaluateNotice, dispatchNotice, approveNotice, around } from '../billingText.js'
+import { ruleLabel, sendingHours, evaluateNotice, dispatchNotice, approveNotice, startOverNotice, around } from '../billingText.js'
 import { useT } from '../../../i18n/translator.js'
 import { BILLING_REMINDERS } from '../../../i18n/billingReminders.js'
 import FaIcon from '../../../components/FaIcon.vue'
@@ -237,7 +279,7 @@ const view = ref('drafts')
 const data = ref(null)
 const responses = ref([])
 const config = ref(null)
-const hours = ref({ startHour: 9, endHour: 18, days: [1, 2, 3, 4, 5], timeZone: 'America/Chicago', staleAfterDays: 10 })
+const hours = ref({ startHour: 9, endHour: 18, days: [1, 2, 3, 4, 5], timeZone: 'America/Chicago', staleAfterDays: 10, bothLanguages: false })
 const consent = ref({ firmPolicy: false, basis: '' })
 const consentChanged = computed(() => {
   const saved = config.value?.consent
@@ -249,6 +291,9 @@ const error = ref('')
 const loadFailed = ref(false)
 const notice = ref('')
 const selected = ref(new Set())
+// Cancelled reminders nobody received ("Start over" clears them).
+const clearable = ref(0)
+const confirmingStartOver = ref(false)
 
 const isQueue = computed(() => ['drafts', 'approved', 'sent', 'problems', 'cancelled'].includes(view.value))
 const list = computed(() => data.value?.reminders || [])
@@ -276,9 +321,11 @@ async function load() {
   error.value = ''
   try {
     if (view.value === 'responses') responses.value = await get('/api/billing/responses')
+    if (view.value === 'cancelled' && canConfigure) clearable.value = (await get('/api/billing/reminders/clearable')).count
     if (view.value === 'setup' || !config.value) {
       config.value = await get('/api/billing/reminders/config')
       hours.value = { ...config.value.settings }
+      both.value = Boolean(config.value.settings.bothLanguages)
       consent.value = { firmPolicy: config.value.consent.firmPolicy, basis: config.value.consent.basis }
     }
     // A slow answer for a tab she has since left (Drafts with Approve buttons
@@ -295,7 +342,7 @@ async function load() {
     loading.value = false
   }
 }
-function setView(v) { view.value = v; notice.value = ''; load() }
+function setView(v) { view.value = v; notice.value = ''; confirmingStartOver.value = false; load() }
 
 // Queue actions (approve, cancel, send...): the list is read again whether
 // the action worked or not, since a failure can still have changed some rows.
@@ -335,6 +382,11 @@ async function saveSetup(section, fn, { ok, revert, after }) {
 }
 
 const runEvaluate = () => act('evaluate', () => post('/api/billing/reminders/evaluate', {}), (r) => evaluateNotice(r, lang.value))
+// Clears, then drafts again; the new drafts wait under Drafts.
+function startOver() {
+  confirmingStartOver.value = false
+  act('startover', () => post('/api/billing/reminders/clear-cancelled', { confirm: true }), (r) => startOverNotice(r, lang.value))
+}
 const runDispatch = () => act('dispatch', () => post('/api/billing/reminders/dispatch', {}), (r) => dispatchNotice(r, lang.value))
 const approve = (ids) => act('approve', () => post('/api/billing/reminders/approve', { ids }), (r) => approveNotice(r, lang.value))
 const approveSelected = () => approve([...selected.value])
@@ -345,6 +397,7 @@ const ASK = {
   cancel: { title: 'ask.cancel.title', body: '', action: 'ask.cancel.action' },
   arrived: { title: 'ask.arrived.title', body: 'ask.arrived.body', action: 'ask.arrived.action' },
   not_arrived: { title: 'ask.not_arrived.title', body: 'ask.not_arrived.body', action: 'ask.not_arrived.action' },
+  retry_fixed: { title: 'ask.retry_fixed.title', body: 'ask.retry_fixed.body', action: 'ask.retry_fixed.action' },
 }
 const askTitle = (kind, r) => t(ASK[kind].title, { name: r.client_name || t('this_client') })
 const asking = ref(null)
@@ -354,11 +407,21 @@ function answer(r) {
   const kind = asking.value?.kind
   asking.value = null
   if (kind === 'cancel') act('cancel', () => post(`/api/billing/reminders/${r.id}/cancel`, {}))
+  else if (kind === 'retry_fixed') act('retry', () => post(`/api/billing/reminders/${r.id}/retry`, { afterFix: true }), () => t('notice.retried'))
   else if (kind) act('resolve', () => post(`/api/billing/reminders/${r.id}/resolve`, { delivered: kind === 'arrived' }))
 }
 const retry = (r) => act('retry', () => post(`/api/billing/reminders/${r.id}/retry`, {}), () => t('notice.retried'))
 const markHandled = (m) => act('handled', () => post(`/api/billing/responses/${m.id}/handled`, {}))
-const saveRule = (r) => saveSetup('rules', () => put(`/api/billing/reminders/rules/${r.key}`, { days: r.days, enabled: r.enabled }), {
+// What clients on autopay get from a rule, as one <select> value.
+const autopayChoice = (r) => (r.autopayAction === 'template' ? `template:${r.autopayTemplateKey}` : (r.autopayAction || 'same'))
+const otherTemplates = (r) => (config.value?.templates || []).filter((tpl) => tpl.key !== r.templateKey)
+const setAutopay = (r, value) => {
+  const [action, key] = value.split(':')
+  r.autopayAction = action
+  r.autopayTemplateKey = action === 'template' ? key : null
+  saveRule(r)
+}
+const saveRule = (r) => saveSetup('rules', () => put(`/api/billing/reminders/rules/${r.key}`, { days: r.days, enabled: r.enabled, autopayAction: r.autopayAction, autopayTemplateKey: r.autopayTemplateKey }), {
   ok: () => t('saved.rule'),
   revert: (c) => { const f = c.rules.find((x) => x.key === r.key); if (f) Object.assign(r, f) },
 })
@@ -389,6 +452,17 @@ const saveHours = () => saveSetup('hours', () => put('/api/billing/reminders/set
   ok: () => t('saved.hours'),
   after: () => { config.value.settings = { ...hours.value } },
   revert: (c) => { hours.value = { ...c.settings } },
+})
+// Spanish then English for every client, or one message in each client's own
+// language. Saving rewrites the drafts still waiting for approval.
+const both = ref(false)
+const saveBoth = () => saveSetup('both', () => put('/api/billing/reminders/settings', { ...config.value.settings, bothLanguages: both.value }), {
+  ok: (r) => t(r.bothLanguages ? 'saved.both_on' : 'saved.both_off', { n: r.redrafted ?? 0 }),
+  after: () => {
+    config.value.settings = { ...config.value.settings, bothLanguages: both.value }
+    hours.value = { ...hours.value, bothLanguages: both.value }
+  },
+  revert: (c) => { both.value = Boolean(c.settings.bothLanguages) },
 })
 function toggleDay(i) {
   const d = new Set(hours.value.days)

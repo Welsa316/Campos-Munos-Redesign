@@ -22,6 +22,7 @@ export function startReminderScheduler({ pool, env = process.env, log, intervalM
   let provider
   try {
     provider = createWhatsAppProvider(env, {
+      sender: 'reminders',
       onStatus: (st) => handleWhatsAppEvent(pool, {
         kind: 'status', key: `status:${st.providerMessageId}:${st.status}`, messageId: st.providerMessageId,
         status: st.status, raw: { errors: st.errors }, timestamp: st.timestamp,

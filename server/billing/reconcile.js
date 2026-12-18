@@ -85,6 +85,10 @@ export function toInvoiceRecord(inv, { asOfDate, reportDate }) {
     status: s.status,
     reviewReason: s.reviewReason,
     paymentPlanText: inv.paymentPlanText ?? null,
+    autopay: inv.autopay ?? null,
+    monthDueDate: inv.monthDueDate ?? null,
+    paidThisMonthCents: inv.paidThisMonthCents ?? null,
+    monthStatus: inv.monthStatus ?? null,
     nextInstallmentDate: inv.nextInstallmentDate ?? null,
     nextInstallmentCents: inv.nextInstallmentCents ?? null,
     lastPaymentDate: inv.lastPaymentDate ?? null,
@@ -96,7 +100,8 @@ export function toInvoiceRecord(inv, { asOfDate, reportDate }) {
 const COMPARED = [
   'externalClientId', 'clientName', 'invoiceDate', 'dueDate', 'totalCents', 'paidCents',
   'balanceCents', 'balanceSource', 'currency', 'sourceStatus', 'status', 'reviewReason',
-  'paymentPlanText', 'nextInstallmentDate', 'nextInstallmentCents', 'lastPaymentDate',
+  'paymentPlanText', 'nextInstallmentDate', 'nextInstallmentCents', 'lastPaymentDate', 'autopay',
+  'monthDueDate', 'paidThisMonthCents', 'monthStatus',
 ]
 
 // Which stored fields come from which report column. A field whose column
@@ -107,6 +112,7 @@ const SOURCE_OF = {
   dueDate: 'dueDate', totalCents: 'totalAmount', paidCents: 'paidAmount', balanceCents: 'balanceAmount',
   sourceStatus: 'invoiceStatus', paymentPlanText: 'paymentPlan', nextInstallmentDate: 'nextInstallmentDate',
   nextInstallmentCents: 'nextInstallmentAmount', lastPaymentDate: 'lastPaymentDate', currency: 'currency',
+  autopay: 'autopay',
 }
 
 /**
@@ -122,6 +128,9 @@ export function mergeWithExisting(existing, inv, mappedFields) {
   const merged = { ...inv }
   for (const [field, source] of Object.entries(SOURCE_OF)) {
     if (present.has(source)) continue
+    // Read from a day of the month in the due date column: this report did
+    // give it, even though no next-installment column is mapped.
+    if (field === 'nextInstallmentDate' && inv.installmentFromDay) continue
     if (field === 'paidCents') continue
     if (field === 'sourceStatus') continue
     merged[field] = existing[field] ?? null
@@ -136,9 +145,14 @@ export function mergeWithExisting(existing, inv, mappedFields) {
   // kept, so an invoice on a plan with no current installment date becomes
   // needs_review instead of being guessed.
   if (!balanceUnchanged) {
-    if (!present.has('nextInstallmentDate')) merged.nextInstallmentDate = null
+    if (!present.has('nextInstallmentDate') && !inv.installmentFromDay) merged.nextInstallmentDate = null
     if (!present.has('nextInstallmentAmount')) merged.nextInstallmentCents = null
   }
+  // How this month stands is never carried over from an earlier report: last
+  // month's "paid this month" says nothing about this one.
+  merged.monthDueDate = inv.monthDueDate ?? null
+  merged.paidThisMonthCents = inv.paidThisMonthCents ?? null
+  merged.monthStatus = inv.monthStatus ?? null
   if (!present.has('invoiceStatus')) {
     merged.sourceStatus = existing.sourceStatus ?? null
     merged.statusHint = null
@@ -229,40 +243,5 @@ export function reconcilePayment(existing, p) {
   return changes.length ? { action: 'update', changes, reason: 'Correction to a payment already imported' } : { action: 'unchanged', changes, reason: null }
 }
 
-/**
- * Roll a client's invoices up into the summary pushed to monday.com.
- * Void invoices are ignored. Any invoice needing review makes the client
- * 'needs_review': we do not publish a status we are unsure of.
- */
-export function summarizeClient(invoices, payments = [], { today } = {}) {
-  const live = invoices.filter((i) => i.status !== 'void')
-  if (!live.length) {
-    return { overallStatus: 'no_invoices', outstandingCents: 0, lastPaymentDate: lastDate(invoices, payments), nextDueDate: null }
-  }
-  const outstanding = live.reduce((sum, i) => sum + (i.balanceCents > 0 ? i.balanceCents : 0), 0)
-  let overallStatus
-  if (live.some((i) => i.status === 'needs_review')) overallStatus = 'needs_review'
-  else if (live.some((i) => i.status === 'overdue')) overallStatus = 'overdue'
-  else if (outstanding === 0) overallStatus = 'paid'
-  else if (live.some((i) => i.status === 'partial' || (i.status === 'paid'))) overallStatus = 'partial'
-  else overallStatus = 'unpaid'
-
-  const upcoming = live
-    .filter((i) => i.balanceCents > 0 && i.status !== 'needs_review')
-    .map((i) => (i.paymentPlanText || i.nextInstallmentDate ? i.nextInstallmentDate : i.dueDate))
-    .filter(Boolean)
-    .filter((d) => !today || d >= today)
-    .sort()
-  return { overallStatus, outstandingCents: outstanding, lastPaymentDate: lastDate(invoices, payments), nextDueDate: upcoming[0] || null }
-}
-
-function lastDate(invoices, payments) {
-  const dates = [
-    ...invoices.map((i) => i.lastPaymentDate),
-    ...payments.filter((p) => p.paymentType === 'payment').map((p) => p.paymentDate),
-  ].filter(Boolean).sort()
-  return dates.at(-1) || null
-}
-
 export { MONEY_FIELDS }
-export default { mergeWithExisting, deriveStatus, toInvoiceRecord, reconcileInvoice, absentInvoices, paymentDedupeKey, reconcilePayment, summarizeClient }
+export default { mergeWithExisting, deriveStatus, toInvoiceRecord, reconcileInvoice, absentInvoices, paymentDedupeKey, reconcilePayment }

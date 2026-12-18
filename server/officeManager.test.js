@@ -26,12 +26,14 @@ const migrate = () => execFileSync(process.execPath, [join(__dirname, 'db', 'mig
 
 // What each role resolved to before the Office Manager existed, copied from
 // main at the time. Any change to an existing role fails here first.
+// Since then: billing.reconcile, billing.sync and monday.configure went with
+// monday.com, when the eImmigration report became the only source.
 const BEFORE = {
-  admin: ['activity.view', 'billing.configure', 'billing.import', 'billing.reconcile', 'billing.reminders', 'billing.status', 'billing.sync', 'billing.view', 'calls.clear', 'calls.exclude', 'calls.place', 'calls.view', 'crm.export', 'crm.manage', 'crm.view', 'forms.test', 'integrations.manage', 'integrations.view', 'monday.configure', 'sms.manage', 'sms.send', 'sms.view', 'team.manage', 'whatsapp.contacts', 'whatsapp.delete', 'whatsapp.manage', 'whatsapp.send', 'whatsapp.view'],
+  admin: ['activity.view', 'billing.configure', 'billing.import', 'billing.reminders', 'billing.status', 'billing.view', 'calls.clear', 'calls.exclude', 'calls.place', 'calls.view', 'crm.export', 'crm.manage', 'crm.view', 'forms.test', 'integrations.manage', 'integrations.view', 'results.view', 'sms.manage', 'sms.send', 'sms.view', 'team.manage', 'whatsapp.contacts', 'whatsapp.delete', 'whatsapp.manage', 'whatsapp.send', 'whatsapp.view'],
   staff: ['billing.status', 'billing.view', 'crm.export', 'crm.manage', 'crm.view'],
   front_desk: ['billing.status', 'calls.exclude', 'calls.place', 'calls.view', 'crm.export', 'crm.manage', 'crm.view', 'sms.manage', 'sms.send', 'sms.view', 'whatsapp.contacts', 'whatsapp.delete', 'whatsapp.manage', 'whatsapp.send', 'whatsapp.view'],
   receptionist: ['calls.exclude', 'calls.place', 'calls.view', 'crm.view', 'sms.manage', 'sms.send', 'sms.view', 'whatsapp.delete', 'whatsapp.manage', 'whatsapp.send', 'whatsapp.view'],
-  billing_paralegal: ['billing.import', 'billing.reconcile', 'billing.reminders', 'billing.status', 'billing.sync', 'billing.view', 'sms.manage', 'sms.send', 'sms.view', 'whatsapp.contacts', 'whatsapp.delete', 'whatsapp.manage', 'whatsapp.send', 'whatsapp.view'],
+  billing_paralegal: ['billing.import', 'billing.reminders', 'billing.status', 'billing.view', 'sms.manage', 'sms.send', 'sms.view', 'whatsapp.contacts', 'whatsapp.delete', 'whatsapp.manage', 'whatsapp.send', 'whatsapp.view'],
 }
 const OFFICE_MANAGER = ['calls.exclude', 'calls.place', 'calls.view', 'crm.manage', 'crm.view', 'sms.manage', 'sms.view', 'whatsapp.delete', 'whatsapp.manage', 'whatsapp.view']
 const resolved = (role, grants, revokes) => [...resolveCapabilities({ role, grants, revokes })].sort()
@@ -96,7 +98,7 @@ before(async () => {
   await staffCli.run(db, 'create', { email: 'para@example.test', name: 'Paula', role: 'billing_paralegal' }, () => {})
   await staffCli.run(db, 'create', { email: 'viewer@example.test', name: 'Viewer', role: 'staff' }, () => {})
   await staffCli.run(db, 'grant', { email: 'ciro@example.test', capability: 'crm.manage' }, () => {})
-  await staffCli.run(db, 'revoke', { email: 'para@example.test', capability: 'billing.sync' }, () => {})
+  await staffCli.run(db, 'revoke', { email: 'para@example.test', capability: 'billing.reminders' }, () => {})
   u.pw = pw
   u.beforeDeploy = (await db.query('SELECT id, email, role, capability_grants, capability_revokes, token_version FROM admin_users ORDER BY id')).rows
 
@@ -162,7 +164,7 @@ test('Office Manager over the API', { skip: SKIP }, async (t) => {
       'desk@example.test': BEFORE.front_desk,
       'recep@example.test': BEFORE.receptionist,
       'ciro@example.test': [...BEFORE.receptionist, 'crm.manage'].sort(),
-      'para@example.test': BEFORE.billing_paralegal.filter((c) => c !== 'billing.sync'),
+      'para@example.test': BEFORE.billing_paralegal.filter((c) => c !== 'billing.reminders'),
       'viewer@example.test': BEFORE.staff,
     }
     for (const row of after) {
@@ -269,8 +271,6 @@ test('Office Manager over the API', { skip: SKIP }, async (t) => {
       ['GET', '/api/billing/imports'],
       ['GET', '/api/billing/reminders'],
       ['POST', '/api/billing/reminders/evaluate'],
-      ['GET', '/api/billing/monday'],
-      ['PUT', '/api/billing/monday/config', {}],
       ['GET', '/api/billing/integrations'],
       ['GET', '/api/integrations/ringcentral/status'],
       ['POST', '/api/integrations/ringcentral/connect'],

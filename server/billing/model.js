@@ -1,6 +1,6 @@
 // Shared contract for the billing module. Every other billing file produces
 // or consumes these shapes, so the parsers, the reconciliation engine, the
-// monday.com sync and the UI agree without importing each other.
+// reminders and the UI agree without importing each other.
 //
 // Money is ALWAYS integer cents (Number, safe up to 2^53, i.e. far beyond any
 // invoice). Never a float dollar amount. Dates are 'YYYY-MM-DD' strings in the
@@ -22,6 +22,17 @@ export const CANONICAL_FIELDS = [
   { key: 'paymentPlan', label: 'Payment plan', kind: 'text' },
   { key: 'nextInstallmentDate', label: 'Next installment due', kind: 'date' },
   { key: 'nextInstallmentAmount', label: 'Next installment amount', kind: 'money' },
+  // A monthly payment-plan report: what the client has paid towards this
+  // month's installment. Used only to tell whether this month is covered.
+  { key: 'paidThisMonth', label: 'Paid this month (payment plan)', kind: 'money' },
+  // The same report's own status for the month (Completed, Paid, Partial,
+  // Pending, Outstanding). Staff sometimes set it by hand, e.g. "Paid" for a
+  // client who paid early, so the export shows $0 this month: when it and
+  // the figures disagree, this decides the client's messages.
+  { key: 'monthStatus', label: 'Status this month (payment plan)', kind: 'text' },
+  // Whether the client pays by automatic charge (Yes / No). Decides which
+  // reminder they get: a payment link makes no sense to someone on autopay.
+  { key: 'autopay', label: 'Autopay', kind: 'text' },
   { key: 'lastPaymentDate', label: 'Last payment date', kind: 'date' },
   { key: 'currency', label: 'Currency', kind: 'text' },
   { key: 'reportDate', label: 'Report generated', kind: 'date' },
@@ -85,6 +96,7 @@ export const PAYMENT_TYPES = ['payment', 'credit', 'adjustment', 'refund']
  * @property {string|null} sourceStatus  raw status text from the report
  * @property {'void'|'paid'|'open'|null} statusHint  our reading of sourceStatus
  * @property {string|null} paymentPlanText raw plan description, if any
+ * @property {boolean|null} autopay      enrolled in automatic payments; null = the report does not say
  * @property {string|null} nextInstallmentDate
  * @property {number|null} nextInstallmentCents
  * @property {string|null} lastPaymentDate
@@ -126,29 +138,5 @@ export const PAYMENT_TYPES = ['payment', 'credit', 'adjustment', 'refund']
  * @property {Object<string, 'alias'|'manual'>} source  how each field was mapped
  */
 
-/**
- * Client summary pushed to monday.com. One per matched monday item.
- * @typedef {Object} ClientBillingSummary
- * @property {string} mondayItemId
- * @property {'paid'|'partial'|'unpaid'|'overdue'|'needs_review'|'no_invoices'} overallStatus
- * @property {number} outstandingCents
- * @property {string|null} lastPaymentDate
- * @property {string|null} nextDueDate
- * @property {string} syncedAt            ISO timestamp
- */
-
-/**
- * monday.com client-management provider interface. Implemented by
- * providers/monday/mock.js and providers/monday/api.js.
- *
- *   mode: 'mock' | 'api'
- *   validateConnection() → { ok, account?: {id,name}, user?: {id,name,email}, error? }
- *   listBoards() → [{ id, name, itemsCount }]
- *   getBoardColumns(boardId) → [{ id, title, type, settings }]
- *   listItems(boardId, { cursor?, limit? }) →
- *       { items: [{ id, name, columns: { [columnId]: { text, value } } }], cursor }
- *   updateItemColumns(boardId, itemId, columnValues) → { ok, itemId, error? }
- *       columnValues is the object passed to change_multiple_column_values.
- */
 
 export default { CANONICAL_FIELDS, FIELD_KEYS, REPORT_TYPES, INVOICE_STATUSES, PAYMENT_TYPES }

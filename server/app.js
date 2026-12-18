@@ -35,6 +35,7 @@ import { createColorsRouter } from './routes/colors.js'
 import { createRingCentralWebhookRouter } from './routes/ringcentralWebhook.js'
 import { createAutomationRouter } from './routes/automation.js'
 import { createDigestRouter } from './routes/digest.js'
+import { createResultsRouter } from './routes/results.js'
 import { activityRecorder } from './activity/recorder.js'
 import {
   resolveOrigins, corsOptionsDelegate, requireTrustedOrigin, resolveClientIp,
@@ -188,6 +189,9 @@ export function createApp({ env = process.env, log = logger, beforeFallback, rea
   // The weekly digest to Juan: its state, a preview and a test send
   // (server/digest/). Administrators only.
   app.use('/api/digest', createDigestRouter({ env, mailer: digestMailer }))
+  // Results: what the portal did on its own and the time it saved
+  // (server/results/). Administrators only.
+  app.use('/api/results', createResultsRouter())
 
   // API 404s — registered before any frontend fallback so an unknown /api/*
   // path returns JSON instead of a page.

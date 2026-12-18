@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  GRACE_DAYS, daysBetween, addDays, relevantDueDate, amountDueCents, formatDueDate, evaluateReminders,
-  renderMessage, cancellationReason, sendingWindow, assertTransition, normalizePhone,
+  GRACE_DAYS, daysBetween, addDays, relevantDueDate, amountDueCents, formatDueDate, evaluateReminders, planStatus,
+  renderMessage, cancellationReason, sendingWindow, assertTransition, normalizePhone, templateFor,
 } from './reminders.js'
 import { DEFAULT_TEMPLATES, TRANSITIONS, REMINDER_STATES, obligationKey } from './reminderModel.js'
 
@@ -22,8 +22,8 @@ const invoice = (over = {}) => ({
 })
 const contact = (over = {}) => ({ phone: '15045550101', language: 'es', optedInAt: '2026-10-01T15:00:00Z', optedOutAt: null, firstName: 'Juan', ...over })
 
-function run({ invoices = [invoice()], contacts = new Map([[7, contact()]]), linked = new Set([7]), rules = [DUE_IN_3], existing = [], today = TODAY, staleAfterDays, firmConsent = null } = {}) {
-  return evaluateReminders({ invoices, contacts, linkedClientIds: linked, rules, existing, today, firmConsent, ...(staleAfterDays != null ? { staleAfterDays } : {}) })
+function run({ invoices = [invoice()], contacts = new Map([[7, contact()]]), rules = [DUE_IN_3], existing = [], today = TODAY, staleAfterDays, firmConsent = null } = {}) {
+  return evaluateReminders({ invoices, contacts, rules, existing, today, firmConsent, ...(staleAfterDays != null ? { staleAfterDays } : {}) })
 }
 const reasons = (r) => r.suppressed.map((s) => s.reason)
 const keys = (r) => r.candidates.map((c) => c.ruleKey)
@@ -207,7 +207,6 @@ test('suppression: each reason code', () => {
   assert.equal(only({ invoices: [invoice({ balanceCents: null })] }), 'no_balance')
   assert.equal(only({ invoices: [invoice({ notInLatestReport: true })] }), 'not_in_latest_report')
   assert.equal(only({ invoices: [invoice({ reportDate: null })] }), 'stale')
-  assert.equal(only({ linked: new Set() }), 'not_linked')
   assert.equal(only({ contacts: new Map() }), 'no_contact')
   assert.equal(only({ contacts: new Map([[7, contact({ phone: '555' })]]) }), 'no_contact')
   assert.equal(only({ contacts: new Map([[7, contact({ optedInAt: null })]]) }), 'no_opt_in')
@@ -267,10 +266,10 @@ test('firm policy still needs a number, and a recorded opt-in stays the stated b
 test('cancellation: a pending reminder resting on the firm policy is cancelled once the policy is off', () => {
   const rem = { obligationKey: obligationKey('INV-1', '2026-11-05'), ruleKey: 'due_in_3', state: 'approved' }
   const noOptIn = contact({ optedInAt: null })
-  assert.equal(cancellationReason(rem, invoice(), noOptIn, true, { today: TODAY, firmConsent: FIRM }), null)
-  assert.equal(cancellationReason(rem, invoice(), noOptIn, true, { today: TODAY }), 'opted_out')
+  assert.equal(cancellationReason(rem, invoice(), noOptIn, { today: TODAY, firmConsent: FIRM }), null)
+  assert.equal(cancellationReason(rem, invoice(), noOptIn, { today: TODAY }), 'opted_out')
   const stopped = contact({ optedInAt: null, optedOutAt: '2026-10-20T15:00:00Z' })
-  assert.equal(cancellationReason(rem, invoice(), stopped, true, { today: TODAY, firmConsent: FIRM }), 'opted_out')
+  assert.equal(cancellationReason(rem, invoice(), stopped, { today: TODAY, firmConsent: FIRM }), 'opted_out')
 })
 
 test('suppression is not flooded: only rules whose day (incl. grace) is today are reported', () => {
@@ -279,7 +278,7 @@ test('suppression is not flooded: only rules whose day (incl. grace) is today ar
 })
 
 test('staff_followup creates a task candidate with no message, even without WhatsApp consent', () => {
-  const r = run({ rules: [FOLLOWUP_14], invoices: [invoice({ status: 'overdue', dueDate: '2026-10-19' })], contacts: new Map(), linked: new Set() })
+  const r = run({ rules: [FOLLOWUP_14], invoices: [invoice({ status: 'overdue', dueDate: '2026-10-19' })], contacts: new Map() })
   assert.deepEqual(r.suppressed, [])
   assert.deepEqual(r.candidates, [{
     invoiceId: 10, externalInvoiceId: 'INV-1', clientId: 7, obligationKey: 'INV-1@2026-10-19', ruleKey: 'followup_14',
@@ -313,9 +312,9 @@ test('renderMessage in Spanish: the firm\'s wording with the real due date, noth
   })
 })
 
-test('renderMessage in English: exact preview and en_US code', () => {
+test('renderMessage in English: exact preview and en code', () => {
   const r = renderMessage(OVERDUE, 'en', { ...P, dueDate: 'October 30, 2026' })
-  assert.equal(r.languageCode, 'en_US')
+  assert.equal(r.languageCode, 'en')
   assert.equal(r.fallback, false)
   assert.equal(r.preview, [
     'This is an automated message from Campos Munos Law, LLC.',
@@ -363,7 +362,7 @@ test('renderMessage throws when the body uses a placeholder with no declared par
 // ---- cancellation -----------------------------------------------------------
 
 const pending = (over = {}) => ({ obligationKey: 'INV-1@2026-11-05', ruleKey: 'due_in_3', state: 'approved', dueDate: '2026-11-05', ...over })
-const cancel = (rem, inv, c = contact(), linked = true, today = TODAY) => cancellationReason(rem, inv, c, linked, { today, staleAfterDays: 10 })
+const cancel = (rem, inv, c = contact(), today = TODAY) => cancellationReason(rem, inv, c, { today, staleAfterDays: 10 })
 
 test('cancellation: nothing to cancel when all is still true', () => {
   assert.equal(cancel(pending(), invoice()), null)
@@ -379,19 +378,17 @@ test('cancellation: each reason', () => {
   assert.equal(cancel(pending(), invoice({ dueDate: '2026-11-12' })), 'due_date_changed')
   assert.equal(cancel(pending(), invoice(), contact({ optedOutAt: '2026-10-20T00:00:00Z' })), 'opted_out')
   assert.equal(cancel(pending(), invoice(), null), 'opted_out')
-  assert.equal(cancel(pending(), invoice(), contact(), false), 'unlinked')
   assert.equal(cancel(pending(), invoice({ reportDate: '2026-10-01' })), 'stale')
   assert.equal(cancel(pending(), invoice({ notInLatestReport: true })), 'stale')
 })
 
-test('cancellation precedence: settled beats due_date_changed, opted_out, unlinked and stale', () => {
+test('cancellation precedence: settled beats due_date_changed, opted_out and stale', () => {
   const inv = invoice({ status: 'paid', balanceCents: 0, dueDate: '2026-12-01', reportDate: '2026-10-01' })
-  assert.equal(cancel(pending(), inv, contact({ optedOutAt: '2026-10-20T00:00:00Z' }), false), 'settled')
+  assert.equal(cancel(pending(), inv, contact({ optedOutAt: '2026-10-20T00:00:00Z' })), 'settled')
   assert.equal(cancel(pending(), invoice({ status: 'void', balanceCents: 0 })), 'void')
   assert.equal(cancel(pending(), invoice({ status: 'needs_review', balanceCents: 0 })), 'needs_review')
-  assert.equal(cancel(pending(), invoice({ dueDate: '2026-12-01' }), null, false), 'due_date_changed')
-  assert.equal(cancel(pending(), invoice(), null, false), 'opted_out')
-  assert.equal(cancel(pending(), invoice({ reportDate: '2026-10-01' }), contact(), false), 'unlinked')
+  assert.equal(cancel(pending(), invoice({ dueDate: '2026-12-01' }), null), 'due_date_changed')
+  assert.equal(cancel(pending(), invoice({ reportDate: '2026-10-01' }), null), 'opted_out')
 })
 
 test('cancellation only applies to pending reminders', () => {
@@ -475,4 +472,216 @@ test('normalizePhone', () => {
   assert.equal(normalizePhone('(104) 555-0101'), null) // NANP area code cannot start with 1
   assert.equal(normalizePhone(''), null)
   assert.equal(normalizePhone(null), null)
+})
+
+// ---- autopay ----------------------------------------------------------------------
+
+const AUTOPAY_DUE = rule({ key: 'due_in_3', days: 3, autopayAction: 'template', autopayTemplateKey: 'payment_autopay_reminder' })
+const AUTOPAY_SKIP = rule({ key: 'overdue_3', trigger: 'after_due', days: 3, templateKey: 'payment_overdue', autopayAction: 'skip' })
+
+test('a client on autopay gets the rule\'s autopay message; everyone else, the usual one', () => {
+  const invoices = [invoice({ id: 1, clientId: 7, autopay: true }), invoice({ id: 2, clientId: 7, externalInvoiceId: 'INV-2', autopay: false }),
+    invoice({ id: 3, clientId: 7, externalInvoiceId: 'INV-3', autopay: null })]
+  const r = run({ invoices, rules: [AUTOPAY_DUE] })
+  assert.deepEqual(r.candidates.map((c) => [c.invoiceId, c.templateKey]),
+    [[1, 'payment_autopay_reminder'], [2, 'payment_due_soon'], [3, 'payment_due_soon']])
+})
+
+test('a rule set to send clients on autopay nothing skips them and says why', () => {
+  const invoices = [invoice({ autopay: true, dueDate: '2026-10-30', status: 'overdue' })]
+  const r = run({ invoices, rules: [AUTOPAY_SKIP] })
+  assert.deepEqual(r.candidates, [])
+  assert.deepEqual(reasons(r), ['autopay'])
+  // "Same message" sends the rule's own template to them too.
+  const same = run({ invoices, rules: [{ ...AUTOPAY_SKIP, autopayAction: 'same' }] })
+  assert.deepEqual(same.candidates.map((c) => c.templateKey), ['payment_overdue'])
+})
+
+test('a draft whose message no longer fits the client\'s autopay is cancelled', () => {
+  const rem = { obligationKey: obligationKey('INV-1', '2026-11-05'), ruleKey: 'due_in_3', state: 'draft', templateKey: 'payment_due_soon' }
+  const opts = { today: TODAY, rule: AUTOPAY_DUE }
+  assert.equal(cancellationReason(rem, invoice({ autopay: false }), contact(), opts), null)
+  assert.equal(cancellationReason(rem, invoice({ autopay: true }), contact(), opts), 'autopay_changed')
+  assert.equal(cancellationReason({ ...rem, templateKey: 'payment_autopay_reminder' }, invoice({ autopay: true }), contact(), opts), null)
+  assert.equal(templateFor(FOLLOWUP_14, invoice({ autopay: true })), null, 'a staff task has no message to choose')
+})
+
+test('the autopay template is the firm\'s message 2, with the real date', () => {
+  const t = DEFAULT_TEMPLATES.find((x) => x.key === 'payment_autopay_reminder')
+  const es = renderMessage(t, 'es', { dueDate: '15 de enero de 2027' })
+  const en = renderMessage(t, 'en', { dueDate: 'January 15, 2027' })
+  // As the firm revised it on 2026-12-17: the date holds unless the retainer says otherwise.
+  assert.match(es.preview, /se procesará automáticamente el 15 de enero de 2027, a menos que se indique lo contrario en su contrato de representación \(retainer\)\. No se requiere ninguna acción/)
+  assert.match(en.preview, /will be processed automatically on January 15, 2027, unless otherwise stated in your retainer\. No action is required/)
+  assert.equal(es.languageCode, 'es')
+  assert.equal(en.languageCode, 'en')
+  assert.doesNotMatch(es.preview + en.preview, /enlace de pago|payment link/, 'no payment link for a client whose card is charged')
+})
+
+// The firm's messages 3, 4 and 6, word for word: Meta approves this exact
+// text, so a drifted word here is a message that no longer matches it.
+test('received, partial and completed are the firm\'s messages 3, 4 and 6, with no blanks', () => {
+  const RECEIVED_ES = 'Recibimos su pago. ¡Gracias por la oportunidad de asistirle en su caso de inmigración! Hemos enviado una confirmación automática de pago a su correo electrónico desde office@camulaw.com. Si no la recibió, por favor háganoslo saber.'
+  const RECEIVED_EN = 'We have received your payment. Thank you for the opportunity to assist you with your immigration case! We have sent an automatic payment confirmation to your email address from office@camulaw.com. If you did not receive it, please let us know.'
+  const CONTACT_ES = 'Si tiene alguna pregunta sobre su balance o plan de pago, por favor contacte a nuestra oficina al 504-910-6508 durante horario laboral, de lunes a viernes, de 9:30 a.m. a 4:30 p.m.'
+  const CONTACT_EN = 'If you have any questions regarding your balance or payment plan, please contact our office at 504-910-6508 during business hours, Monday through Friday, from 9:30 a.m. to 4:30 p.m.'
+  const es = (...middle) => ['Este es un mensaje automático de Campos Munos Law, LLC.', 'Buenos días,', ...middle, CONTACT_ES, 'Gracias por su confianza,\nEquipo CML'].join('\n\n')
+  const en = (...middle) => ['This is an automated message from Campos Munos Law, LLC.', 'Good day,', ...middle, CONTACT_EN, 'Thank you for your trust,\nCML Team'].join('\n\n')
+  const expected = {
+    payment_received: { es: es(RECEIVED_ES), en: en(RECEIVED_EN) },
+    payment_partial: {
+      es: es(RECEIVED_ES, 'Sin embargo, el pago que recibimos no cubre el monto completo de su pago mensual. Hemos enviado su enlace de pago a su correo electrónico. Le pedimos amablemente que complete el resto de su pago lo antes posible.'),
+      en: en(RECEIVED_EN, 'However, the payment we received does not cover your full monthly payment amount. We have sent your payment link to your email address. We kindly ask that you complete the rest of your payment as soon as possible.'),
+    },
+    payment_plan_completed: {
+      es: es(RECEIVED_ES, '¡Felicitaciones! Su plan de pagos para esta factura ya ha sido completamente pagado y no queda ningún saldo en este caso; sin embargo, tenga en cuenta que podría tener otro saldo pendiente si tiene otros casos activos con nuestra firma.'),
+      en: en(RECEIVED_EN, 'Congratulations — your payment plan for this invoice is now fully paid off, and there is no remaining balance on this case, though please note you may still have a separate balance if you have other active cases with our firm.'),
+    },
+  }
+  for (const [key, langs] of Object.entries(expected)) {
+    const t = DEFAULT_TEMPLATES.find((x) => x.key === key)
+    assert.ok(t, `${key} is a template`)
+    assert.equal(t.metaName, key, 'the name to approve in WhatsApp Manager')
+    for (const [lang, text] of Object.entries(langs)) {
+      const r = renderMessage(t, lang, {})
+      assert.equal(r.preview, text, `${key} ${lang}`)
+      assert.deepEqual(r.bodyParams, [], `${key} ${lang} sends no values`)
+      assert.equal(r.languageCode, lang)
+    }
+  }
+})
+
+// ---- status rules (from the monthly payment-plan report) ----------------------
+
+const STATUS = (planStatus, templateKey) => rule({ key: `status_${planStatus}`, trigger: 'status', days: 0, planStatus, templateKey })
+const S_COMPLETED = STATUS('completed', 'payment_plan_completed')
+const S_PAID = STATUS('paid', 'payment_received')
+const S_PARTIAL = STATUS('partial', 'payment_partial')
+const S_OUTSTANDING = STATUS('outstanding', 'payment_overdue')
+const STATUS_RULES = [S_COMPLETED, S_PAID, S_PARTIAL, S_OUTSTANDING]
+// A row of a December report dated the 17th, due on the 15th, $500 a month.
+const planRow = (over = {}) => invoice({
+  status: 'overdue', balanceCents: 250000, dueDate: null, nextInstallmentDate: '2026-12-15', nextInstallmentCents: 50000,
+  monthDueDate: '2026-12-15', paidThisMonthCents: 0, reportDate: '2026-12-17', ...over,
+})
+const DEC17 = '2026-12-17'
+
+test('planStatus reads the firm\'s statuses from the report, on the report\'s date', () => {
+  assert.equal(planStatus(planRow({ status: 'paid', balanceCents: 0, paidThisMonthCents: 50000 })), 'completed')
+  assert.equal(planStatus(planRow({ status: 'unpaid', paidThisMonthCents: 50000, nextInstallmentDate: '2027-01-15' })), 'paid')
+  assert.equal(planStatus(planRow({ paidThisMonthCents: 100000 })), 'paid') // more than the installment
+  assert.equal(planStatus(planRow({ paidThisMonthCents: 20000 })), 'partial')
+  assert.equal(planStatus(planRow()), 'outstanding')
+  // Pending: the due date had not come on the report's date, whatever today is.
+  assert.equal(planStatus(planRow({ status: 'unpaid', nextInstallmentDate: '2026-12-20', monthDueDate: '2026-12-20' })), null)
+  assert.equal(planStatus(planRow({ monthDueDate: '2026-12-17' })), null) // due on the report's own date
+  // Not a monthly payment-plan report, or nothing to go on.
+  assert.equal(planStatus(planRow({ paidThisMonthCents: null })), null)
+  assert.equal(planStatus(planRow({ monthDueDate: null })), null)
+  assert.equal(planStatus(planRow({ status: 'needs_review' })), null)
+  assert.equal(planStatus(planRow({ nextInstallmentCents: null })), null)
+  assert.equal(planStatus(planRow({ status: 'paid', balanceCents: 0, paidThisMonthCents: null })), null)
+})
+
+test('planStatus: the report\'s own Status wins over the figures', () => {
+  // Marked Paid by hand with $0 this month (paid early): received, not "not received".
+  assert.equal(planStatus(planRow({ status: 'unpaid', monthStatus: 'paid', nextInstallmentDate: '2027-01-15' })), 'paid')
+  assert.equal(planStatus(planRow({ monthStatus: 'paid' })), 'paid')
+  assert.equal(planStatus(planRow({ status: 'unpaid', paidThisMonthCents: 50000, monthStatus: 'outstanding' })), 'outstanding')
+  assert.equal(planStatus(planRow({ monthStatus: 'partial' })), 'partial')
+  assert.equal(planStatus(planRow({ monthStatus: 'pending' })), null)
+  // Agreeing, or absent: as before.
+  assert.equal(planStatus(planRow({ monthStatus: 'outstanding' })), 'outstanding')
+  assert.equal(planStatus(planRow({ monthStatus: null })), 'outstanding')
+  // Never past what the invoice itself allows.
+  assert.equal(planStatus(planRow({ status: 'needs_review', monthStatus: 'paid' })), null)
+  assert.equal(planStatus(planRow({ status: 'paid', balanceCents: 0, monthStatus: 'paid', paidThisMonthCents: 50000 })), 'completed')
+})
+
+test('status rules: a client the report marks Paid gets "received", and no "not received" from either kind of rule', () => {
+  const inv = planRow({ id: 9, clientId: 9, externalInvoiceId: 'V', status: 'unpaid', monthStatus: 'paid', nextInstallmentDate: '2027-01-15' })
+  const contacts = new Map([[9, contact()]])
+  for (const today of [DEC17, '2026-12-18', '2026-12-22']) {
+    const r = run({ invoices: [inv], contacts, rules: [...STATUS_RULES, OVERDUE_3], today })
+    assert.deepEqual(r.candidates.map((c) => [c.ruleKey, c.templateKey]), [['status_paid', 'payment_received']], today)
+  }
+})
+
+test('status rules draft every completed, paid, partial and outstanding client the day the report says so', () => {
+  const invoices = [
+    planRow({ id: 1, clientId: 1, externalInvoiceId: 'A', status: 'paid', balanceCents: 0, paidThisMonthCents: 50000 }),
+    planRow({ id: 2, clientId: 2, externalInvoiceId: 'B', status: 'unpaid', paidThisMonthCents: 50000, nextInstallmentDate: '2027-01-15' }),
+    planRow({ id: 3, clientId: 3, externalInvoiceId: 'C', paidThisMonthCents: 20000 }),
+    planRow({ id: 4, clientId: 4, externalInvoiceId: 'D' }),
+    planRow({ id: 5, clientId: 5, externalInvoiceId: 'E', status: 'unpaid', nextInstallmentDate: '2026-12-28', monthDueDate: '2026-12-28' }),
+  ]
+  const contacts = new Map([1, 2, 3, 4, 5].map((id) => [id, contact()]))
+  const r = run({ invoices, contacts, rules: STATUS_RULES, today: DEC17 })
+  assert.deepEqual(r.candidates.map((c) => [c.externalInvoiceId, c.ruleKey, c.templateKey, c.obligationKey]), [
+    ['A', 'status_completed', 'payment_plan_completed', 'A@plan'],
+    ['B', 'status_paid', 'payment_received', 'B@2026-12'],
+    ['C', 'status_partial', 'payment_partial', 'C@2026-12'],
+    ['D', 'status_outstanding', 'payment_overdue', 'D@2026-12'],
+  ])
+  // The due date still fills the message's {{1}}: this month's installment.
+  const d = r.candidates[3]
+  assert.equal(d.dueDate, '2026-12-15')
+  assert.deepEqual(d.params, { clientFirstName: 'Juan', amountDue: '$500.00', dueDate: '15 de diciembre de 2026' })
+  assert.equal(r.candidates[1].dueDate, '2026-12-15') // paid: the installment it paid, not next month's
+  assert.equal(r.candidates[0].params.amountDue, null)
+  assert.deepEqual(r.suppressed, [])
+})
+
+test('status rules: once per installment (and once per plan for completed), with the usual checks', () => {
+  const out = planRow()
+  assert.deepEqual(keys(run({ invoices: [out], rules: [S_OUTSTANDING], today: DEC17, existing: [{ obligationKey: 'INV-1@2026-12', ruleKey: 'status_outstanding', state: 'sent' }] })), [])
+  // Next month is a new installment.
+  const jan = planRow({ monthDueDate: '2027-01-15', nextInstallmentDate: '2027-01-15', reportDate: '2027-01-17' })
+  assert.deepEqual(keys(run({ invoices: [jan], rules: [S_OUTSTANDING], today: '2027-01-17', existing: [{ obligationKey: 'INV-1@2026-12', ruleKey: 'status_outstanding', state: 'sent' }] })), ['status_outstanding'])
+  // Completed: thanked once, however many monthly reports still list them.
+  const done = planRow({ status: 'paid', balanceCents: 0, paidThisMonthCents: 0, monthDueDate: '2027-01-15', reportDate: '2027-01-17' })
+  assert.deepEqual(reasons(run({ invoices: [done], rules: [S_COMPLETED], today: '2027-01-17', existing: [{ obligationKey: 'INV-1@plan', ruleKey: 'status_completed', state: 'sent' }] })), ['already_handled'])
+  // The usual reasons, reported only for the status the client is in.
+  assert.deepEqual(reasons(run({ invoices: [out], rules: [{ ...S_OUTSTANDING, enabled: false }, S_PAID], today: DEC17 })), ['rule_disabled'])
+  assert.deepEqual(reasons(run({ invoices: [out], rules: [S_OUTSTANDING], today: '2026-12-28' })), ['stale'])
+  assert.deepEqual(reasons(run({ invoices: [{ ...out, notInLatestReport: true }], rules: [S_OUTSTANDING], today: DEC17 })), ['not_in_latest_report'])
+  assert.deepEqual(reasons(run({ invoices: [out], contacts: new Map(), rules: [S_OUTSTANDING], today: DEC17 })), ['no_contact'])
+  assert.deepEqual(reasons(run({ invoices: [out], contacts: new Map([[7, contact({ optedInAt: null })]]), rules: [S_OUTSTANDING], today: DEC17 })), ['no_opt_in'])
+  assert.deepEqual(reasons(run({ invoices: [{ ...out, autopay: true }], rules: [{ ...S_OUTSTANDING, autopayAction: 'skip' }], today: DEC17 })), ['autopay'])
+})
+
+test('one "not received" per installment: a status message and the overdue rules never both go out', () => {
+  const out = planRow()
+  // The report came first: overdue_3 on the 18th is covered by it.
+  const later = run({ invoices: [out], rules: [S_OUTSTANDING, OVERDUE_3], today: '2026-12-18', existing: [{ obligationKey: 'INV-1@2026-12', ruleKey: 'status_outstanding', state: 'approved' }] })
+  assert.deepEqual(keys(later), [])
+  assert.deepEqual(later.suppressed.map((s) => [s.ruleKey, s.reason, s.detail ?? null]), [
+    ['status_outstanding', 'already_handled', null], ['overdue_3', 'already_handled', 'covered by status_outstanding'],
+  ])
+  // Both due on the same day: the status message goes, the overdue one waits on it.
+  assert.deepEqual(keys(run({ invoices: [out], rules: [S_OUTSTANDING, OVERDUE_3], today: '2026-12-18' })), ['status_outstanding'])
+  // An overdue reminder already went: the report's "not received" is not repeated.
+  const first = run({ invoices: [out], rules: [S_OUTSTANDING, OVERDUE_3], today: DEC17, existing: [{ obligationKey: 'INV-1@2026-12-15', ruleKey: 'overdue_3', state: 'sent' }] })
+  assert.deepEqual(first.suppressed.map((s) => [s.reason, s.detail]), [['already_handled', 'covered by overdue_3']])
+  // A cancelled one covers nothing, and the date rules' own stages are untouched.
+  assert.deepEqual(keys(run({ invoices: [out], rules: [OVERDUE_3], today: '2026-12-18', existing: [{ obligationKey: 'INV-1@2026-12', ruleKey: 'status_outstanding', state: 'cancelled' }] })), ['overdue_3'])
+  assert.deepEqual(keys(run({ invoices: [{ ...out, paidThisMonthCents: null }], rules: [OVERDUE_7], today: '2026-12-22', existing: [{ obligationKey: 'INV-1@2026-12-15', ruleKey: 'overdue_3', state: 'sent' }] })), ['overdue_7'])
+})
+
+test('cancellation of a status message follows the newest report', () => {
+  const pending = (ruleKey, key = 'INV-1@2026-12', templateKey = 'payment_overdue') => ({ obligationKey: key, ruleKey, state: 'draft', templateKey })
+  const opts = (r) => ({ today: DEC17, rule: r })
+  const paid = planRow({ status: 'unpaid', paidThisMonthCents: 50000, nextInstallmentDate: '2027-01-15' })
+  assert.equal(cancellationReason(pending('status_outstanding'), planRow(), contact(), opts(S_OUTSTANDING)), null)
+  assert.equal(cancellationReason(pending('status_outstanding'), paid, contact(), opts(S_OUTSTANDING)), 'settled')
+  assert.equal(cancellationReason(pending('status_outstanding'), planRow({ paidThisMonthCents: 20000 }), contact(), opts(S_OUTSTANDING)), 'status_changed')
+  // A thank-you is not "settled" by the payment it thanks for.
+  assert.equal(cancellationReason(pending('status_paid', 'INV-1@2026-12', 'payment_received'), paid, contact(), opts(S_PAID)), null)
+  assert.equal(cancellationReason(pending('status_completed', 'INV-1@plan', 'payment_plan_completed'), planRow({ status: 'paid', balanceCents: 0 }), contact(), opts(S_COMPLETED)), null)
+  // Next month's report: last month's unsent message is out of date.
+  const jan = planRow({ monthDueDate: '2027-01-15', nextInstallmentDate: '2027-01-15', reportDate: '2027-01-17' })
+  assert.equal(cancellationReason(pending('status_outstanding'), jan, contact(), { today: '2027-01-17', rule: S_OUTSTANDING }), 'status_changed')
+  assert.equal(cancellationReason(pending('status_outstanding'), planRow(), contact({ optedOutAt: '2026-12-01T00:00:00Z' }), opts(S_OUTSTANDING)), 'opted_out')
+  assert.equal(cancellationReason(pending('status_outstanding'), planRow(), contact(), { today: '2026-12-28', rule: S_OUTSTANDING }), 'stale')
+  assert.equal(cancellationReason(pending('status_outstanding'), planRow({ status: 'void' }), contact(), opts(S_OUTSTANDING)), 'void')
 })

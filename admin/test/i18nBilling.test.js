@@ -10,7 +10,7 @@ import { BILLING_REMINDERS } from '../src/i18n/billingReminders.js'
 import { money, shortDate } from '../src/modules/billing/format.js'
 import {
   num, around, invoiceHistory, rowChanges, phoneSummary, approveSummary, appliedSummary,
-  ruleLabel, sendingHours, evaluateNotice, dispatchNotice, approveNotice, consentLine,
+  ruleLabel, sendingHours, evaluateNotice, dispatchNotice, approveNotice, startOverNotice, consentLine,
 } from '../src/modules/billing/billingText.js'
 
 const DICTS = { BILLING, BILLING_REMINDERS }
@@ -49,8 +49,8 @@ test('money and dates follow the language; English unchanged with no locale', ()
 
 test('a sentence splits around its control in either language', () => {
   const t = makeTranslate(BILLING)
-  assert.deepEqual(around(t('en', 'detail.not_linked'), 'link'), ['Client not linked yet. ', '.'])
-  assert.deepEqual(around(t('es', 'matching.choose_board'), 'link'), ['Elija el tablero de clientes en la pestaña ', ' para empezar a vincular clientes.'])
+  assert.deepEqual(around('Data older than {input} days is too old', 'input'), ['Data older than ', ' days is too old'])
+  assert.deepEqual(around('Los datos con más de {input} días', 'input'), ['Los datos con más de ', ' días'])
   assert.deepEqual(around('no control here', 'link'), ['no control here', ''])
 })
 
@@ -86,16 +86,16 @@ test('what a report does to WhatsApp numbers, singular and plural in Spanish', (
 
 test('the approval line, in Spanish and unchanged in English', () => {
   const counts = { invoice_insert: 2, invoice_update: 3, payment_insert: 1, payment_update: 0 }
-  assert.equal(approveSummary(counts, 2), 'Approving writes 2 new and 3 changed invoices and 1 payment, and saves 2 WhatsApp numbers. Skipped rows are not imported. monday.com is not touched.')
-  assert.equal(approveSummary({ ...counts, invoice_update: 0, invoice_insert: 1 }, 0), 'Approving writes 1 new and 0 changed invoice and 1 payment. Skipped rows are not imported. monday.com is not touched.')
-  assert.equal(approveSummary(counts, 2, 'es'), 'Aprobar guarda 2 facturas nuevas y 3 con cambios, y 1 pago, y también 2 números de WhatsApp. Las filas omitidas no se importan. No se toca monday.com.')
-  assert.equal(approveSummary({ ...counts, invoice_insert: 1 }, 0, 'es'), 'Aprobar guarda 1 factura nueva y 3 con cambios, y 1 pago. Las filas omitidas no se importan. No se toca monday.com.')
+  assert.equal(approveSummary(counts, 2), 'Approving writes 2 new and 3 changed invoices and 1 payment, and saves 2 WhatsApp numbers. Skipped rows are not imported.')
+  assert.equal(approveSummary({ ...counts, invoice_update: 0, invoice_insert: 1 }, 0), 'Approving writes 1 new and 0 changed invoice and 1 payment. Skipped rows are not imported.')
+  assert.equal(approveSummary(counts, 2, 'es'), 'Aprobar guarda 2 facturas nuevas y 3 con cambios, y 1 pago, y también 2 números de WhatsApp. Las filas omitidas no se importan.')
+  assert.equal(approveSummary({ ...counts, invoice_insert: 1 }, 0, 'es'), 'Aprobar guarda 1 factura nueva y 3 con cambios, y 1 pago. Las filas omitidas no se importan.')
 })
 
 test('what an approved import applied', () => {
-  assert.equal(appliedSummary({ invoices: 12, payments: 1, links: 1 }), 'Applied: 12 invoices, 1 payment, 1 client linked to monday.com by eImmigration ID.')
-  assert.equal(appliedSummary({ invoices: 1, payments: 0, links: 0 }), 'Applied: 1 invoice, 0 payments.')
-  assert.equal(appliedSummary({ invoices: 12, payments: 1, links: 2 }, 'es'), 'Aplicado: 12 facturas, 1 pago, 2 clientes vinculados a monday.com por ID de eImmigration.')
+  assert.equal(appliedSummary({ invoices: 12, payments: 1 }), 'Applied: 12 invoices, 1 payment.')
+  assert.equal(appliedSummary({ invoices: 1, payments: 0 }), 'Applied: 1 invoice, 0 payments.')
+  assert.equal(appliedSummary({ invoices: 12, payments: 1 }, 'es'), 'Aplicado: 12 facturas, 1 pago.')
 })
 
 test('a reminder rule by what it does now', () => {
@@ -109,6 +109,11 @@ test('a reminder rule by what it does now', () => {
   assert.equal(ruleLabel(rule({ trigger: 'after_due', days: 1 }), 'es'), '1 día de atraso')
   assert.equal(ruleLabel(rule({ trigger: 'after_due', action: 'staff_followup', days: 14 })), 'Follow-up, 14 days overdue')
   assert.equal(ruleLabel(rule({ trigger: 'after_due', action: 'staff_followup', days: 14 }), 'es'), 'Seguimiento, 14 días de atraso')
+  assert.equal(ruleLabel(rule({ trigger: 'status', planStatus: 'paid', days: 0 })), 'Paid this month')
+  assert.equal(ruleLabel(rule({ trigger: 'status', planStatus: 'outstanding', days: 0 }), 'es'), 'No pagó este mes (vencido)')
+  for (const s of ['completed', 'paid', 'partial', 'outstanding']) {
+    for (const lang of ['en', 'es']) assert.doesNotMatch(ruleLabel(rule({ trigger: 'status', planStatus: s }), lang), /^rule\./)
+  }
 })
 
 test('the sending window', () => {
@@ -153,5 +158,11 @@ test('a client\'s consent line', () => {
 test('English values that stand in for stored ones are the stored ones', () => {
   // Shown in English as the server sends them, so English is unchanged.
   for (const k of ['paid', 'partial', 'unpaid', 'overdue', 'void', 'needs_review']) assert.equal(BILLING.en[`value.${k}`], k)
-  for (const k of ['status', 'outstanding', 'lastPaymentDate', 'nextDueDate', 'lastSync', '_item']) assert.equal(BILLING.en[`sfield.${k}`], k)
+})
+
+test('what "Start over" did: cleared, then drafted, singular and plural in both languages', () => {
+  assert.equal(startOverNotice({ cleared: 16, created: 16 }), '16 cancelled reminders cleared. 16 new drafts.')
+  assert.equal(startOverNotice({ cleared: 1, created: 1 }, 'es'), 'Se borró 1 recordatorio cancelado. 1 borrador nuevo.')
+  assert.equal(startOverNotice({ cleared: 2, created: 0, suppressed: [{ label: 'No consent', count: 2 }] }, 'es'),
+    'Se borraron 2 recordatorios cancelados. 0 borradores nuevos. No se crearon: 2 × no consent.')
 })

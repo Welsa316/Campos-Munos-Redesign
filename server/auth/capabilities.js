@@ -23,31 +23,28 @@ export const CAPABILITIES = {
   'billing.status': 'Read-only invoice list: status, balance and next due date',
   'billing.view': 'Read all billing records: overview, invoice history, imports, sync runs, reminders',
   'billing.import': 'Upload, map, approve or cancel eImmigration report imports',
-  'billing.reconcile': 'Link billing clients to monday.com items',
-  'billing.sync': 'Preview and apply the monday.com payment-status sync',
   'billing.reminders': 'Draft, approve, cancel, retry and resolve payment reminders; review client replies',
   'billing.configure': 'Reminder rules, templates and sending hours; the firm-wide WhatsApp consent setting',
   'calls.view': 'See the RingCentral call log: who called, answered or missed, when, and refresh it',
   'calls.place': 'Call a number from the portal (RingCentral RingOut rings your own phone first, then the client)',
   'calls.exclude': 'Mark missed calls that need no callback (verification codes, test calls, spam) so they leave the missed-call counts',
   // Administrator only (ADMIN_ONLY below): connecting an account grants the
-  // API standing access to the firm's phone system, the monday.com mapping
-  // decides what the sync writes to the firm's board, and the activity log
+  // API standing access to the firm's phone system, and the activity log
   // shows what every person did. The test channel's forms bypass the inbox
   // and every staff notification, so only the developer sends them.
-  'integrations.view': 'See the status of every connected service (eImmigration, monday.com, WhatsApp, RingCentral)',
+  'integrations.view': 'See the status of every connected service (eImmigration, WhatsApp, RingCentral)',
   'integrations.manage': "Connect, check or disconnect the firm's RingCentral account (OAuth)",
-  'monday.configure': 'monday.com board and column mapping, status labels and connection check',
   'activity.view': 'Read the activity log: every change made in the portal, by whom and when',
   'calls.clear': 'Calls: mark every open call in Needs attention as handled at once (for example after fixing the phone system’s routing)',
   'team.manage': 'Team: create accounts, change roles and single permissions, revoke or restore access, sign people out, reset passwords',
   'forms.test': 'Test channel: send test forms through the website that skip the inbox, lead counts and staff notifications',
+  'results.view': 'Results: what the portal did on its own and the staff time it saved, and the minutes each task is counted at',
 }
 
 // Held by the admin role and nobody else: no other role includes them and a
 // per-account grant of one is ignored, so the only way to hold one is to be
 // an administrator.
-export const ADMIN_ONLY = Object.freeze(['integrations.view', 'integrations.manage', 'monday.configure', 'activity.view', 'team.manage', 'calls.clear', 'forms.test'])
+export const ADMIN_ONLY = Object.freeze(['integrations.view', 'integrations.manage', 'activity.view', 'team.manage', 'calls.clear', 'forms.test', 'results.view'])
 
 export const ALL_CAPABILITIES = Object.freeze(Object.keys(CAPABILITIES))
 
@@ -101,7 +98,7 @@ export const ROLES = {
     capabilities: [
       'whatsapp.view', 'whatsapp.send', 'whatsapp.manage', 'whatsapp.delete', 'whatsapp.contacts',
       'sms.view', 'sms.send', 'sms.manage',
-      'billing.status', 'billing.view', 'billing.import', 'billing.reconcile', 'billing.sync', 'billing.reminders',
+      'billing.status', 'billing.view', 'billing.import', 'billing.reminders',
     ],
   },
 }

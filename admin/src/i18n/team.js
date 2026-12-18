@@ -88,7 +88,7 @@ export const TEAM = {
     'group.billing': 'Billing',
     'group.admin': 'Administrators only',
 
-    'summary.admin': 'Everything, including integrations, the monday.com board setup, Team and the activity log.',
+    'summary.admin': 'Everything, including integrations, Team and the activity log.',
     'summary.front_desk': 'Website leads, WhatsApp, calls and payment status.',
     'summary.receptionist': 'Calls, WhatsApp, and website leads to read (no replies or changes).',
     'summary.office_manager': 'Website leads (no CSV export), calls, and WhatsApp to assign, note and close (no replies). No billing.',
@@ -193,7 +193,7 @@ export const TEAM = {
     'group.billing': 'Facturación',
     'group.admin': 'Solo administradores',
 
-    'summary.admin': 'Todo, incluidas las integraciones, la configuración del tablero de monday.com, Equipo y el registro de actividad.',
+    'summary.admin': 'Todo, incluidas las integraciones, Equipo y el registro de actividad.',
     'summary.front_desk': 'Clientes potenciales del sitio web, WhatsApp, llamadas y estado de pagos.',
     'summary.receptionist': 'Llamadas, WhatsApp y clientes potenciales del sitio web para leer (sin respuestas ni cambios).',
     'summary.office_manager': 'Clientes potenciales del sitio web (sin exportar CSV), llamadas, y WhatsApp para asignar, anotar y cerrar (sin respuestas). Sin facturación.',
