@@ -67,6 +67,7 @@ export const HEADER_ALIASES = {
     'Monto de la Proxima Cuota', 'Monto del Proximo Pago', 'Monto de Cuota', 'Cuota',
   ],
   paidThisMonth: ['Paid This Month', 'Amount Paid This Month', 'Paid This Period', 'Pagado Este Mes', 'Monto Pagado Este Mes'],
+  monthStatus: ['Status This Month', 'This Month Status', 'Payment Status This Month', 'Estado del Mes', 'Estado Este Mes'],
   autopay: ['Autopay', 'Auto Pay', 'Auto-Pay', 'Automatic Payment', 'Pago Automatico', 'Pagos Automaticos', 'Autopago'],
   lastPaymentDate: [
     'Last Payment Date', 'Last Payment', 'Last Paid', 'Date Last Paid', 'Last Payment On',
@@ -188,12 +189,16 @@ export function detectMapping(headers) {
     usedHeaders.add(c.idx)
   }
   // In a monthly payment-plan report (one with a "Paid This Month" column) a
-  // bare "Status" says how this month's installment stands (Pending, Paid),
-  // not whether the invoice is paid: read as invoice status, a client who
-  // paid this month would look paid in full with a balance left. Staff can
-  // still map it by hand.
+  // bare "Status" says how this month's installment stands (Completed, Paid,
+  // Partial, Pending, Outstanding), not whether the invoice is paid: read as
+  // invoice status, a client who paid this month would look paid in full
+  // with a balance left. It is this month's status instead.
   if (fields.paidThisMonth !== undefined && fields.invoiceStatus !== undefined
     && BARE_STATUS.has(normalizeHeader(headers[fields.invoiceStatus]))) {
+    if (fields.monthStatus === undefined) {
+      fields.monthStatus = fields.invoiceStatus
+      source.monthStatus = source.invoiceStatus
+    }
     delete fields.invoiceStatus
     delete source.invoiceStatus
   }

@@ -927,7 +927,9 @@ test('status rules: the monthly payment-plan report drafts every completed, paid
     row(2, 1500, 500, '15th', 'Paid'),
     row(3, 1500, 200, '15th', 'Partial'),
     row(4, 2000, 0, '15th', 'Outstanding'),
-    row(5, 2000, 0, '28th', 'Pending')].join('\n') + '\n'
+    row(5, 2000, 0, '28th', 'Pending'),
+    // Marked Paid by hand: paid early, so the export shows $0 this month.
+    row(6, 3250, 0, '15th', 'Paid')].join('\n') + '\n'
   const STATUS_KEYS = ['status_completed', 'status_paid', 'status_partial', 'status_outstanding']
   const byInvoice = async () => Object.fromEntries((await db.query(
     `SELECT i.external_invoice_id AS inv, string_agg(r.rule_key || ':' || r.state || COALESCE(':' || r.cancel_reason, ''), ',' ORDER BY r.id) AS rs
@@ -964,6 +966,7 @@ test('status rules: the monthly payment-plan report drafts every completed, paid
     assert.deepEqual(await byInvoice(), {
       'ST-INV-1': 'status_completed:draft', 'ST-INV-2': 'status_paid:draft',
       'ST-INV-3': 'status_partial:draft', 'ST-INV-4': 'status_outstanding:draft',
+      'ST-INV-6': 'status_paid:draft',
     })
     // The due date is still the message's placeholder.
     const out = (await db.query(
@@ -973,7 +976,7 @@ test('status rules: the monthly payment-plan report drafts every completed, paid
     assert.equal(out.to_phone, '15045550404')
     // Evaluating again drafts nothing new.
     await call('POST', '/api/billing/reminders/evaluate')
-    assert.equal(Object.values(await byInvoice()).join(',').split(',').length, 4)
+    assert.equal(Object.values(await byInvoice()).join(',').split(',').length, 5)
   })
 
   await t.test('the next day, "overdue by 3 days" does not repeat the report\'s "not received"', async () => {
@@ -981,6 +984,7 @@ test('status rules: the monthly payment-plan report drafts every completed, paid
     const r = await call('POST', '/api/billing/reminders/evaluate')
     assert.equal(r.status, 200, r.text)
     assert.equal((await byInvoice())['ST-INV-4'], 'status_outstanding:draft')
+    assert.equal((await byInvoice())['ST-INV-6'], 'status_paid:draft', 'marked Paid: no "overdue by 3 days" either')
   })
 
   await t.test('a newer report where the client paid: "not received" is withdrawn, "received" is drafted', async () => {

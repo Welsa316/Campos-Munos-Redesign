@@ -91,12 +91,19 @@ function onPaymentPlan(invoice) {
  * null otherwise: still pending (due date not reached), or not from such a
  * report (no "Paid This Month" or due day), or nothing reliable to go on.
  * Judged on the report's date, not today's: the report is the evidence, and
- * it says nothing about payments made since.
+ * it says nothing about payments made since. The report's own Status column
+ * (invoice.monthStatus) wins over the figures when it is there.
  */
 export function planStatus(invoice) {
   if (invoice.paidThisMonthCents == null || !invoice.monthDueDate || !invoice.reportDate) return null
   if (invoice.status === 'paid' && invoice.balanceCents === 0) return 'completed'
   if (!['unpaid', 'partial', 'overdue'].includes(invoice.status) || !(invoice.balanceCents > 0)) return null
+  // The report's own Status, when it has one, decides: staff set it by hand
+  // when the figures are wrong for the month (paid early, paid elsewhere).
+  // The importer keeps 'completed' only with nothing left, which ends above.
+  const reported = invoice.monthStatus
+  if (reported === 'paid' || reported === 'partial' || reported === 'outstanding') return reported
+  if (reported === 'pending' || reported === 'completed') return null
   const installment = invoice.nextInstallmentCents
   if (installment == null || installment <= 0) return null
   if (invoice.paidThisMonthCents >= installment) return 'paid'
