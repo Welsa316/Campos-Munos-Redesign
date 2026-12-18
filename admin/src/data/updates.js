@@ -23,6 +23,20 @@ export const SECTIONS = {
 
 export const UPDATES = [
   {
+    id: 'report-status-wins',
+    at: '2026-12-18T02:17:00Z',
+    section: 'billing',
+    any: ['billing.configure'],
+    title: 'The payment-plan report\'s Status now decides a client\'s message',
+    summary: 'When a row\'s Status says something the figures do not, such as Paid for a client who paid early and shows $0 this month, the portal now goes by the Status.',
+    points: [
+      'A client marked Paid gets "payment received" and no "payment not received", even with $0 paid this month. Their next reminder is for next month\'s payment.',
+      'The import preview shows a warning on every row where the Status and the figures disagree, saying both, so you can check it.',
+      '"Completed" with money still owed, or a Status the portal cannot read, gets a warning, and the figures decide as before.',
+      'Reports imported before this change need importing again for it to apply.',
+    ],
+  },
+  {
     id: 'reminders-status-rules',
     at: '2026-12-17T22:23:00Z',
     section: 'billing',
