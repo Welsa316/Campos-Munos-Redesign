@@ -101,10 +101,11 @@ export function createResendMailer({ apiKey, env = process.env, client = null, t
   return {
     // from / replyTo: for mail to a client (automation/messaging.js), which
     // goes out from the firm's own address with replies to the office.
-    async send({ to, subject, html, text, idempotencyKey, from = null, replyTo = null }) {
+    // attachments: pictures the HTML shows by cid: (the weekly digest's charts).
+    async send({ to, subject, html, text, idempotencyKey, from = null, replyTo = null, attachments = null }) {
       try {
         // Resend answers { error } rather than throwing for API errors.
-        const { data, error } = await withTimeout(resend.emails.send({ from: from || notifyFrom(env), to, subject, html, text, ...(replyTo ? { replyTo } : {}) }, { idempotencyKey }), timeoutMs)
+        const { data, error } = await withTimeout(resend.emails.send({ from: from || notifyFrom(env), to, subject, html, text, ...(replyTo ? { replyTo } : {}), ...(attachments?.length ? { attachments } : {}) }, { idempotencyKey }), timeoutMs)
         if (error) return { ok: false, error: `${error.name || 'error'}: ${String(error.message || '').slice(0, 160)}`, transient: TRANSIENT.has(error.name) }
         return { ok: true, id: data?.id || null }
       } catch (err) {

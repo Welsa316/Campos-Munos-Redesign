@@ -4,7 +4,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { dueDigest, nextDue, latestPeriod, previousPeriods, periodLabel } from './period.js'
-import { renderDigest } from './email.js'
+import { renderDigest, inlineImages } from './email.js'
+import { weekChartSvg, renderPng, COLORS } from './charts.js'
 import { digestRecipients, mayReceive } from './worker.js'
 
 const iso = (d) => d.toISOString()
@@ -145,8 +146,43 @@ test('a figure the data cannot support is left out and named, never shown as zer
     assert.doesNotMatch(body, /Needs attention \d/)
     assert.doesNotMatch(body, /undefined|NaN|null/)
   }
-  // In the four-week table a missing figure is a dash.
-  assert.match(flat(html), /Nov 6 – Nov 12 13 – – –/)
+  // In the four weeks a missing figure is named in the chart's words, and a
+  // dash in the table drawn where charts cannot be.
+  assert.match(html, /alt="First-time callers: week of Nov 6 not available, week of Nov 13 not available, week of Nov 20 19, week of Nov 27 23"/)
+  const { html: table } = renderDigest(FULL, { env: ENV, charts: false })
+  assert.match(flat(table), /Nov 6 – Nov 12 13 – – –/)
+  assert.doesNotMatch(table, /cid:/)
+})
+
+test('a chart draws a week its data cannot support as a dash, never as a bar of zero', () => {
+  const { svg } = weekChartSvg('First-time callers', [{ day: 'Nov 6', value: null }, { day: 'Nov 13', value: 0 }, { day: 'Nov 20', value: 10 }, { day: 'Nov 27', value: 20 }])
+  const bars = [...svg.matchAll(/<rect x="[^"]+" y="([^"]+)" width="34" height="([^"]+)"[^>]*fill="([^"]+)"/g)].map((m) => ({ height: Number(m[2]), fill: m[3] }))
+  assert.equal(bars.length, 3, 'three weeks with a figure, three bars')
+  assert.deepEqual(bars.map((b) => b.fill), [COLORS.before, COLORS.before, COLORS.thisWeek], 'this week is the dark one')
+  assert.equal(bars[2].height, 2 * bars[1].height, 'bars are to scale')
+  assert.match(svg, />–<\/text>/)
+  assert.doesNotMatch(svg, /null|undefined|NaN/)
+})
+
+test('chart labels are drawn with the bundled font, not left blank', () => {
+  // Without a font the renderer silently draws no text: the picture would
+  // equal one with no labels at all.
+  const weeks = [{ day: 'Nov 20', value: 3 }, { day: 'Nov 27', value: 5 }]
+  const { svg, width } = weekChartSvg('Website leads', weeks)
+  const bare = svg.replace(/<text[\s\S]*?<\/text>/g, '')
+  assert.notDeepEqual(renderPng(svg, width), renderPng(bare, width))
+})
+
+test('the four charts travel as inline pictures, and the preview writes them in', () => {
+  const { html, attachments } = renderDigest(FULL, { env: ENV })
+  assert.equal(attachments.length, 4)
+  for (const a of attachments) assert.equal(html.split(`src="cid:${a.inlineContentId}"`).length, 2, `${a.filename} shown once`)
+  const shown = inlineImages(html, attachments)
+  assert.doesNotMatch(shown, /cid:/)
+  assert.ok(shown.includes(`data:image/png;base64,${attachments[0].content}`))
+  // Every chart's figures are in its words too, for a reader whose mail hides pictures.
+  assert.match(html, /alt="Website leads: week of Nov 6 13, week of Nov 13 9, week of Nov 20 11, week of Nov 27 14"/)
+  assert.match(html, /alt="Not answered: week of Nov 6 not available, week of Nov 13 12, week of Nov 20 22, week of Nov 27 17"/)
 })
 
 test('only the busiest campaigns are named, and a long tag is cut', () => {
@@ -186,16 +222,24 @@ test('texts: said only when the portal reads them, and held back by name when it
   assert.doesNotMatch(says({ texts: { ...FULL.texts, received: 0, people: 0 } })[1], /from 0/)
 })
 
-test('three headline figures sit two to a row', () => {
+test('the headline figures are cards in one row on a computer that stack on a phone', () => {
   const { html } = renderDigest(FULL, { env: ENV })
-  const table = html.slice(html.indexOf('New people reaching the firm'), html.indexOf('What they asked about'))
-  const rows = table.split('<tr>').slice(1).map((r) => (r.match(/Website leads|First-time callers|New contacts by text/g) || []))
-  assert.deepEqual(rows, [['Website leads', 'First-time callers'], ['New contacts by text']])
+  const cards = [...html.matchAll(/<div class="dg-kpi"[\s\S]*?<p class="dg-kpi-label"[^>]*>([^<]+)<\/p>\s*<p[^>]*>([^<]+)<\/p>/g)].map((m) => [m[1], m[2]])
+  assert.deepEqual(cards, [['Website leads', '14'], ['First-time callers', '23'], ['New contacts by text', '5']])
+  // Three cards of 193px fit the 600px email; under 560px each takes the full width.
+  assert.equal(html.match(/max-width: 193px/g).length, 3)
+  // Fewer figures share the row rather than sit in the middle of it.
+  const one = renderDigest({ ...FULL, callers: { firstTime: null, previous: null, average4: null }, texts: null, textsState: 'never' }, { env: ENV }).html
+  assert.equal(one.match(/class="dg-kpi"[^>]*max-width: 580px/g).length, 1)
+  assert.match(html, /@media \(max-width: 560px\) \{[^}]*\.dg-kpi, \.dg-half \{ max-width: none !important; \}/)
+  // The change against last week, worked out from the figures.
+  assert.match(flat(html), /Website leads 14 ▲ \+3 last week 11/)
+  assert.match(flat(html), /New contacts by text 5 ▲ \+2/)
 })
 
 test('text an outsider typed into a campaign link is escaped', () => {
   const { html } = renderDigest({ ...FULL, leads: { ...FULL.leads, byCampaign: [{ label: '<img src=x onerror=alert(1)> · "x"', count: 1 }] } }, { env: ENV })
-  assert.doesNotMatch(html, /<img/)
+  assert.doesNotMatch(html, /<img src=x/)
   assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/)
 })
 
@@ -215,4 +259,17 @@ test('it goes to Juan unless told otherwise, and nowhere outside production with
   assert.deepEqual(mayReceive({ REMINDER_EMAIL_ALLOWLIST: 'tech@camulaw.com' }, 'tech@camulaw.com'), { ok: true, reason: null })
   assert.deepEqual(mayReceive({ ...prod, REMINDER_EMAIL_ALLOWLIST: 'tech@camulaw.com' }, 'juan@camulaw.com'), { ok: false, reason: 'not_on_allowlist' })
   assert.deepEqual(mayReceive(prod, null), { ok: false, reason: 'no_recipient' })
+})
+
+test('the mailer hands the chart pictures to Resend', async () => {
+  const { createResendMailer } = await import('../reminders/email.js')
+  const sent = []
+  const client = { emails: { send: async (msg) => { sent.push(msg); return { data: { id: 'em_1' }, error: null } } } }
+  const { html, text, subject, attachments } = renderDigest(FULL, { env: ENV })
+  const result = await createResendMailer({ client, env: {} }).send({ to: 'juan@camulaw.com', subject, html, text, attachments, idempotencyKey: 'k' })
+  assert.equal(result.ok, true)
+  assert.deepEqual(sent[0].attachments.map((a) => a.inlineContentId), ['digest-leads', 'digest-first-time-callers', 'digest-answered', 'digest-not-answered'])
+  // Mail with no pictures sends no attachments field at all.
+  await createResendMailer({ client, env: {} }).send({ to: 'x@example.test', subject, html, text, idempotencyKey: 'k2' })
+  assert.equal('attachments' in sent[1], false)
 })
