@@ -27,8 +27,12 @@ export const DIGEST_EMAIL = Object.freeze({
   subject: 'Campos Muños — Weekly digest',
   button: 'Open the portal',
   footer: 'Counts only, from the Campos Muños portal, sent every Friday at 7:00 AM. Website leads leave out spam. Phone figures are counted the way the Calls page counts them.',
+  // Added to the footer only when the digest has text figures in it.
+  footerTexts: 'Texts are the ones in the portal’s inbox, without STOP and START replies.',
   noFirstTime: 'First-time callers are not shown yet: the call log does not go back far enough to tell a new number from a returning one.',
   noPhones: 'Phone figures are left out this week: the call log has not updated in the last day, or does not cover the whole week.',
+  noNewByText: 'New contacts by text are not shown yet: the texts and calls on record do not go back far enough to tell a new number from a returning one.',
+  noTexts: 'Text figures are left out this week: the portal has not read the firm’s texts in the last day, or what it holds does not cover the whole week.',
 })
 
 const num = (v) => (v == null ? '–' : String(v))
@@ -57,6 +61,9 @@ function campaignItems(byCampaign) {
 /** What the email says, independent of how it is laid out. */
 export function digestModel(f) {
   const { leads, callers, phones, waiting } = f
+  // Texts are in the digest only once the portal reads them into its inbox.
+  const texts = f.texts || null
+  const textsState = f.textsState || 'never'
   const headline = [{
     label: 'Website leads', value: num(leads.total), compare: compare(leads.previous, leads.average4),
     detail: leads.total
@@ -65,6 +72,9 @@ export function digestModel(f) {
   }]
   if (callers.firstTime != null) {
     headline.push({ label: 'First-time callers', value: num(callers.firstTime), compare: compare(callers.previous, callers.average4), detail: 'Numbers that had never called or been called, and are not a client or a website lead' })
+  }
+  if (texts?.newByText != null) {
+    headline.push({ label: 'New contacts by text', value: num(texts.newByText), compare: compare(texts.previous, texts.average4), detail: 'Numbers whose first contact with the firm was a text, and are not a client or a website lead' })
   }
 
   const sections = []
@@ -81,6 +91,9 @@ export function digestModel(f) {
       }
     : { title: 'Phones, office hours', note: DIGEST_EMAIL.noPhones })
 
+  if (texts) sections.push({ title: 'Text messages', items: [item('Texts received', texts.received, texts.received ? `from ${texts.people} ${texts.people === 1 ? 'number' : 'numbers'}` : null)] })
+  else if (textsState === 'stale') sections.push({ title: 'Text messages', note: DIGEST_EMAIL.noTexts })
+
   const now = Object.keys(STATUS_LABELS).filter((s) => leads.byStatus[s]).map((s) => item(STATUS_LABELS[s], leads.byStatus[s]))
   if (now.length) sections.push({ title: 'This week’s website leads now', items: now })
 
@@ -94,8 +107,9 @@ export function digestModel(f) {
 
   return {
     week: periodLabel(f.period),
+    footer: texts ? `${DIGEST_EMAIL.footer} ${DIGEST_EMAIL.footerTexts}` : DIGEST_EMAIL.footer,
     headline,
-    notes: callers.firstTime == null ? [DIGEST_EMAIL.noFirstTime] : [],
+    notes: [callers.firstTime == null ? DIGEST_EMAIL.noFirstTime : null, texts && texts.newByText == null ? DIGEST_EMAIL.noNewByText : null].filter(Boolean),
     sections,
     history: {
       head: ['Week', 'Website leads', 'First-time callers', 'Answered', 'Not answered'],
@@ -124,9 +138,12 @@ function rowsHtml(items) {
     </tr>`).join('')}</table>`
 }
 
-function headlineHtml(h) {
+// Two to a row, so a third figure does not squeeze the others on a phone.
+const pairs = (xs) => xs.reduce((rows, x, i) => (i % 2 ? rows[rows.length - 1].push(x) : rows.push([x]), rows), [])
+
+function headlineHtml(h, row) {
   return `
-    <td valign="top" width="${Math.floor(100 / 2)}%" style="padding: 0 12px 0 0;">
+    <td valign="top" width="50%" style="padding: ${row ? '20px' : '0'} 12px 0 0;">
       <p style="margin: 0; font-size: 13px; color: ${MUTED};">${e(h.label)}</p>
       <p style="margin: 2px 0 0; font-size: 40px; line-height: 1.1; font-weight: 400; letter-spacing: -0.02em; color: ${INK}; font-variant-numeric: tabular-nums;">${e(h.value)}</p>
       ${h.compare ? `<p style="margin: 4px 0 0; font-size: 12px; line-height: 1.5; color: ${MUTED};">${e(h.compare)}</p>` : ''}
@@ -151,7 +168,7 @@ function html(model, link, test) {
         <p style="margin: 4px 0 0; font-size: 14px; color: ${MUTED};">${e(model.week)}</p>
       </div>
       ${sectionTitle('New people reaching the firm', '0 0 12px')}
-      <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border-collapse: collapse;"><tr>${model.headline.map(headlineHtml).join('')}</tr></table>
+      <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border-collapse: collapse;">${pairs(model.headline).map((pair, row) => `<tr>${pair.map((h) => headlineHtml(h, row)).join('')}${pair.length === 1 && row ? '<td width="50%"></td>' : ''}</tr>`).join('')}</table>
       ${model.notes.map((n) => `<div style="margin-top: 12px;">${noteHtml(n)}</div>`).join('')}
       ${model.sections.map(section).join('')}
       ${sectionTitle('Last four weeks')}
@@ -160,7 +177,7 @@ function html(model, link, test) {
         <a href="${e(link)}" style="display: inline-block; background: ${NAVY}; color: #ffffff; text-decoration: none; font-weight: 600; font-size: 15px; padding: 12px 22px; border-radius: 8px;">${e(DIGEST_EMAIL.button)}</a>
       </p>
       <hr style="border: none; border-top: 1px solid ${LINE}; margin: 24px 0 12px;" />
-      <p style="font-size: 12px; line-height: 1.6; color: ${MUTED};">${e(DIGEST_EMAIL.footer)}</p>
+      <p style="font-size: 12px; line-height: 1.6; color: ${MUTED};">${e(model.footer)}</p>
     </div>
   `
 }
@@ -182,7 +199,7 @@ function text(model, link, test) {
     if (s.more) out.push(`  ${s.more.title}:`, ...s.more.items.map((i) => `  ${line(i)}`))
   }
   out.push('', 'LAST FOUR WEEKS', `  ${model.history.head.join(' | ')}`, ...model.history.rows.map((r) => `  ${r.join(' | ')}`))
-  out.push('', `${DIGEST_EMAIL.button}: ${link}`, '', DIGEST_EMAIL.footer, '')
+  out.push('', `${DIGEST_EMAIL.button}: ${link}`, '', model.footer, '')
   return out.join('\n')
 }
 

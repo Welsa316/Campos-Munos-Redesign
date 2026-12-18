@@ -1,8 +1,9 @@
 # Weekly digest
 
-One email to Juan every Friday at 7:00 AM New Orleans time, saying how the
-week went for new people reaching the firm: website leads, first-time
-callers, how the phones were answered, and who is still waiting.
+One email to Juan and to the office inbox (Yoletty) every Friday at 7:00 AM
+New Orleans time, saying how the week went for new people reaching the firm:
+website leads, first-time callers, new contacts by text, how the phones were
+answered, and who is still waiting. Each of them gets the same email.
 
 **Off until it is switched on.** Deploying this code sends nothing. It goes
 out only when `WEEKLY_DIGEST_ENABLED` is exactly `true` on the API service.
@@ -43,10 +44,12 @@ through Thursday the 3rd.
 | | First-time callers | Outside numbers with an incoming call in the week that was answered or proven not answered, that had never called or been called before the week, are not an existing billing client, not a website lead (those are counted as leads), and not a number or call staff marked as needing no callback. "Client" and "lead" as the portal knew them when the week ended, so a week's count does not shrink later |
 | What they asked about | per consultation type | this week's website leads, by `consultation_type`, most first |
 | Where they came from | per campaign | this week's website leads, by `utm_source`, `utm_medium` and `utm_campaign`: the six busiest by name (a tag is cut at 60 characters), the others as "Other campaigns", untagged leads as "No campaign link" |
+| | New contacts by text | Numbers whose first contact with the firm was a text this week: nothing had passed between them and the firm by text before it, they had never called or been called before it, and they are not a billing client or a website lead (as the portal knew them when the week ended). The mirror of first-time callers: someone who texted before calling is counted here and not there, and the other way round, so nobody is in two figures. Beside it: last week, and the average of the four weeks before |
 | Phones, office hours | Answered | incoming outside calls in office hours classified `answered` |
 | | Not answered | `summarizeMissed`: proven not answered by anyone (not answered, caller hung up, voicemail), not marked "No callback needed". A call that never rang (it ended at the phone system before any phone was offered it) is not in this figure |
 | | Not called back | `summarizeMissed().notReturned`: of those, nobody has called the number since, the caller has not got through since, and nobody marked it handled |
 | | After hours | incoming outside calls outside office hours, and how many left a voicemail |
+| Text messages | Texts received | texts people sent the firm in the week (`sms_messages`, the portal's inbox), and how many numbers they came from. Not counted: STOP, START and HELP replies, short codes, a number kept out of the portal (a colleague's phone), a number marked in Calls as needing no callback |
 | Follow-up | This week's leads now | this week's website leads by their current status |
 | | Waiting now | website leads still New after two office days (last 90 days); callers in Needs attention (`callKpis().needsAttention`) |
 | Last four weeks | per week | website leads, first-time callers, answered, not answered |
@@ -68,6 +71,14 @@ Figures that are held back when the data cannot support them:
 
 - **First-time callers** needs a call history. It is shown for a week only
   when the call log reaches back at least 30 days before that week began.
+- **Text figures** are in the digest only once the portal reads texts into
+  its inbox (`SMS_INBOX_ENABLED`); until then the email says nothing about
+  them. After that they are shown for a week only when texts have been read
+  since the week ended (and, for the latest week, in the last 24 hours), the
+  last read was not cut off, and the texts kept reach back to the week's
+  first day. The inbox holds the 90 days before it first copied texts in.
+  **New contacts by text** also needs 30 days of texts before the week, and
+  a call log that can say who had called before.
 - **Phones** are shown for a week only when the call import has succeeded
   since that week ended, its last run was not cut off before reading
   everything, and the call log reaches back to its first day; for
@@ -92,7 +103,13 @@ Figures that are held back when the data cannot support them:
   machine's send to its own test address never uses up the week for Juan.
 - **Retries.** A transient failure is tried again on a later run, up to five
   attempts. A refusal (a bad address, an unverified domain) fails at once.
-- **To whom.** `WEEKLY_DIGEST_TO`, or `juan@camulaw.com` when it is not set.
+- **To whom.** `juan@camulaw.com` and `office@camulaw.com` (Yoletty), unless
+  `WEEKLY_DIGEST_TO` lists other addresses, separated by commas. Each gets
+  their own copy of the same email, built once per run, and each is recorded
+  on their own: one address failing never holds up another, only the failed
+  one is tried again, and someone added on a Friday afternoon gets theirs
+  without anyone else getting a second. Anything in the variable that is not
+  an address is dropped; if nothing in it is an address, nobody gets it.
   From the firm's notification address, like the reminder emails.
 - **Outside production nothing is sent** unless the recipient is listed in
   `REMINDER_EMAIL_ALLOWLIST` (development: `tech@camulaw.com` only). When
@@ -123,8 +140,8 @@ against the portal before Juan ever receives one.
    **Preview**. Compare the figures with Calls and Messages.
 2. **Send a test to me**, and read it in a mail client.
 3. Set `WEEKLY_DIGEST_ENABLED=true` on the API service. Set
-   `WEEKLY_DIGEST_TO` only if it should go somewhere other than
-   `juan@camulaw.com`.
+   `WEEKLY_DIGEST_TO` only if it should go to someone other than Juan and
+   the office inbox.
 
 **Switching it on between Friday 7:00 AM and Saturday 7:00 AM sends that
 week's digest at once**, within five minutes: the week is still due. To

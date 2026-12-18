@@ -24,7 +24,7 @@
         </div>
         <div class="row">
           <dt>{{ t('dg.to') }}</dt>
-          <dd class="break-all">{{ text.to }}</dd>
+          <dd><span v-for="a in text.to" :key="a" class="block break-all">{{ a }}</span></dd>
         </div>
         <div class="row">
           <dt>{{ t('dg.next') }}</dt>
@@ -32,7 +32,11 @@
         </div>
         <div class="row">
           <dt>{{ t('dg.last') }}</dt>
-          <dd :class="text.lastTone === 'warn' ? 'text-amber-900' : ''">{{ text.last }}</dd>
+          <dd>
+            <p v-for="(l, i) in text.last" :key="i" :class="[l.tone === 'warn' ? 'text-amber-900' : '', i ? 'mt-1' : '']">
+              <span v-if="l.who" class="font-semibold break-all">{{ l.who }}: </span>{{ l.text }}
+            </p>
+          </dd>
         </div>
       </dl>
 

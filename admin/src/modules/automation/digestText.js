@@ -1,14 +1,15 @@
 // The weekly digest's state in words, for the administrator's card
 // (DigestCard.vue). Pure, in New Orleans time, tested in
 // admin/test/digest.test.js. `status` is GET /api/digest
-// (server/digest/worker.js digestStatus).
+// (server/digest/worker.js digestStatus): the digest goes to each recipient
+// as their own email, so each has their own state.
 import { FIRM_TIME_ZONE } from '../../utils/firmTime.js'
 import { makeTranslate } from '../../i18n/translator.js'
 import { AUTOMATION } from '../../i18n/automation.js'
 
 const tr = makeTranslate(AUTOMATION)
 const localeOf = (lang) => (lang === 'es' ? 'es-US' : 'en-US')
-const CANNOT = ['not_production', 'not_on_allowlist', 'no_recipient', 'email_not_configured']
+const CANNOT = ['not_production', 'not_on_allowlist', 'email_not_configured']
 
 /** "Fri, Dec 4, 7:00 AM", on the firm's clock. */
 export function digestWhen(value, lang = 'en') {
@@ -22,30 +23,38 @@ export function digestWeek(key, lang = 'en') {
   return `${day(0)} – ${day(6)}`
 }
 
+// What happened to the latest one sent to one recipient.
+function lastLine(last, lang) {
+  const t = (key, vars) => tr(lang, key, vars)
+  if (!last) return { text: t('dg.last_none'), tone: 'plain' }
+  const week = digestWeek(last.week, lang)
+  if (last.status === 'sent') return { text: t('dg.last_sent', { week, when: digestWhen(last.sentAt || last.at, lang) }), tone: 'plain' }
+  if (last.status === 'sending') return { text: t('dg.last_sending', { week }), tone: 'plain' }
+  return { text: t(last.willRetry ? 'dg.last_retrying' : 'dg.last_failed', { week }), tone: 'warn' }
+}
+
 /**
  * What the card says:
- *   chip     { tone: 'good' | 'warn' | 'quiet', label }
- *   why      why it is off, or why it could not be sent from this server (or null)
- *   to       who it goes to
- *   next     when the next one is due
- *   last     what happened to the latest one
- *   lastTone 'warn' when the latest one was not sent
+ *   chip   { tone: 'good' | 'warn' | 'quiet', label }
+ *   why    why it is off, or why it could not be sent from this server (or null)
+ *   to     who it goes to, each address
+ *   next   when the next one is due
+ *   last   what happened to the latest one: one line when it is the same for
+ *          everyone ({ who: null, text, tone }), else one per recipient
  */
 export function digestCardText(status, lang = 'en') {
   const t = (key, vars) => tr(lang, key, vars)
-  const cannot = status.canSend?.ok === false && CANNOT.includes(status.canSend.reason) ? t(`dg.cannot.${status.canSend.reason}`) : null
-  const last = status.last
-  const week = last ? digestWeek(last.week, lang) : null
+  const recipients = status.recipients || []
+  const reasons = [...new Set(recipients.map((r) => (r.canSend?.ok === false ? r.canSend.reason : null)).filter((r) => CANNOT.includes(r)))]
+  const cannot = recipients.length ? reasons.map((r) => t(`dg.cannot.${r}`)) : [t('dg.cannot.no_recipient')]
+  const lines = recipients.map((r) => ({ who: r.address, ...lastLine(r.last, lang) }))
+  const same = lines.every((l) => l.text === lines[0].text)
   return {
-    chip: !status.on ? { tone: 'quiet', label: t('chip.off') } : cannot ? { tone: 'warn', label: t('chip.waiting') } : { tone: 'good', label: t('chip.on') },
+    chip: !status.on ? { tone: 'quiet', label: t('chip.off') } : cannot.length ? { tone: 'warn', label: t('chip.waiting') } : { tone: 'good', label: t('chip.on') },
     // Off is the first thing to say; a server that could not send is worth saying either way.
-    why: [status.on ? null : t('why.switched_off', { env: status.switch }), cannot].filter(Boolean).join(' ') || null,
-    to: status.recipient || t('dg.no_recipient'),
+    why: [status.on ? null : t('why.switched_off', { env: status.switch }), ...cannot].filter(Boolean).join(' ') || null,
+    to: recipients.length ? recipients.map((r) => r.address) : [t('dg.no_recipient')],
     next: status.on ? digestWhen(status.nextDueAt, lang) : t('dg.next_off'),
-    last: !last ? t('dg.last_none')
-      : last.status === 'sent' ? t('dg.last_sent', { week, when: digestWhen(last.sentAt || last.at, lang) })
-        : last.status === 'sending' ? t('dg.last_sending', { week })
-          : t(last.willRetry ? 'dg.last_retrying' : 'dg.last_failed', { week }),
-    lastTone: last?.status === 'failed' ? 'warn' : 'plain',
+    last: !lines.length ? [{ who: null, ...lastLine(null, lang) }] : same ? [{ ...lines[0], who: null }] : lines,
   }
 }
