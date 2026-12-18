@@ -45,7 +45,7 @@ const ON = { NODE_ENV: 'production', WEEKLY_DIGEST_ENABLED: 'true', PORTAL_URL: 
 // A queued answer replaces the provider's; { lost: true } means the provider
 // took the email and its answer never arrived.
 const mail = { sent: [], calls: [], keys: new Map(), queue: [] }
-const payload = (m) => JSON.stringify([m.to, m.subject, m.html, m.text])
+const payload = (m) => JSON.stringify([m.to, m.subject, m.html, m.text, m.attachments])
 function accept(msg) {
   const seen = mail.keys.get(msg.idempotencyKey)
   if (seen) return seen.payload === payload(msg) ? { ok: true, id: seen.id } : { ok: false, error: 'invalid_idempotent_request: this key was used with a different email', transient: false }
@@ -366,6 +366,13 @@ test('sent to Juan once, however many times it runs, with the week’s figures a
   assert.match(msg.text, /Needs attention 3/)
   assert.match(msg.text, /Asylum 3/)
   assert.match(msg.text, /youtube \/ paid_video · daca-nov 2/)
+  // The four charts go with it, each shown in the HTML by its cid.
+  assert.deepEqual(msg.attachments.map((a) => a.filename), ['leads.png', 'first-time-callers.png', 'answered.png', 'not-answered.png'])
+  for (const a of msg.attachments) {
+    assert.equal(a.contentType, 'image/png')
+    assert.ok(Buffer.from(a.content, 'base64').subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])), `${a.filename} is a PNG`)
+    assert.ok(msg.html.includes(`src="cid:${a.inlineContentId}"`), `${a.filename} is in the email`)
+  }
   // Counts only: no name, address, number or message of anyone seeded.
   for (const body of [msg.html, msg.text]) {
     assert.doesNotMatch(body, /Prueba|Ana|Carmen|Ejemplo|@example\.test|Mensaje privado|555/)
@@ -719,6 +726,9 @@ test('preview and test send are the administrator’s alone, and a test is not t
   assert.equal(preview.status, 200, preview.raw)
   assert.match(preview.json.subject, /^Campos Muños — Weekly digest, /)
   assert.match(preview.json.html, /Website leads/)
+  // A page cannot show cid: pictures: the preview carries the charts written in.
+  assert.doesNotMatch(preview.json.html, /cid:/)
+  assert.equal(preview.json.html.match(/src="data:image\/png;base64,/g)?.length, 4)
   assert.equal(mail.calls.length, 0, 'a preview sends nothing')
 
   const sent = await call('POST', '/api/digest/test', { cookie: dev, body: {} })

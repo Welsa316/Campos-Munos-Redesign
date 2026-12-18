@@ -18,7 +18,7 @@ import { isProductionEnv } from '../utils/productionEnv.js'
 import { emailAllowlist, looksLikeEmail, createResendMailer } from '../reminders/email.js'
 import { dueDigest, nextDue, latestPeriod } from './period.js'
 import { weekFigures } from './figures.js'
-import { renderDigest } from './email.js'
+import { renderDigest, inlineImages } from './email.js'
 
 export const DIGEST_SWITCH = 'WEEKLY_DIGEST_ENABLED'
 // Juan, and the office inbox (Yoletty).
@@ -195,7 +195,9 @@ export async function digestStatus(db, { env = process.env, now = new Date() } =
 export async function previewDigest(db, { env = process.env, now = new Date() } = {}) {
   const period = latestPeriod(now)
   const figures = await weekFigures(db, { period, now })
-  return { week: period.key, ...renderDigest(figures, { env }) }
+  const { subject, html, text, attachments } = renderDigest(figures, { env })
+  // A page cannot show cid: pictures, so the preview carries them written in.
+  return { week: period.key, subject, html: inlineImages(html, attachments), text }
 }
 
 /** The same email, marked as a test, to `to`. It is not the week's digest: weekly_digests is untouched. */

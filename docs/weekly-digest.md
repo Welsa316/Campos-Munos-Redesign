@@ -86,6 +86,36 @@ Figures that are held back when the data cannot support them:
   Otherwise the section says the call log is out of date, and "Needs
   attention" is left out with it.
 
+## How it looks
+
+Cards on a tinted ground, after the portal's Results page, in the Classic
+theme's colours. Code: `server/digest/email.js` (the HTML) and
+`server/digest/charts.js` (the charts).
+
+- **Headline cards**: each figure large, the change against last week, and
+  last week and the four-week average in words. Three across in the 600px
+  email, one per row on a phone.
+- **Every figure is text.** The bar lists (what they asked about, where they
+  came from) and the phones bar are built in HTML, so they read with
+  pictures switched off, are found by search and stay sharp on a phone.
+- **Only the four-week charts are pictures.** Gmail, the firm's mail, shows
+  no SVG, so each chart is drawn as SVG and rendered to a PNG on the server
+  (`@resvg/resvg-js`, a native module), attached inline and shown by `cid:`.
+  Each picture's alt text carries its four figures. Each chart is 248px wide:
+  two to a row on a computer, one per row on a phone at about its drawn size.
+  A full-width chart would shrink to about half on a phone, labels and all.
+- **Font**: the charts use Inter, bundled in `server/digest/fonts` (static
+  Regular and SemiBold made from Google Fonts' Inter, Latin only, SIL Open
+  Font License in `OFL.txt` beside them). The server has no fonts of its own,
+  and without one the charts would have no labels.
+- **If the native module cannot load**, the four weeks are a table instead
+  and the digest still goes out.
+- **Dark mode**: a mail app that darkens the email leaves the chart pictures
+  light; each is drawn as its own rounded panel so that reads as intended.
+- **The plain-text version** is unchanged.
+- **Preview** shows the HTML with the pictures written in as `data:` URLs,
+  since a page cannot show `cid:` pictures.
+
 ## How it is sent
 
 - **When.** A timer in `index.js` runs every five minutes. The digest is due

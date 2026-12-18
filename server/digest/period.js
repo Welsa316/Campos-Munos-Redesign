@@ -77,4 +77,7 @@ export function periodLabel(period) {
   return `${SHORT.format(period.start)} – ${SHORT.format(new Date(period.end.getTime() - 1))}`
 }
 
-export default { DIGEST, dueDigest, nextDue, latestPeriod, previousPeriods, periodLabel }
+/** "Nov 27": the week's first day, for a chart's axis. */
+export const dayLabel = (period) => SHORT.format(period.start)
+
+export default { DIGEST, dueDigest, nextDue, latestPeriod, previousPeriods, periodLabel, dayLabel }
