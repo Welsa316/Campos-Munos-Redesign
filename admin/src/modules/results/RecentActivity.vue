@@ -1,7 +1,8 @@
 <template>
   <!-- The latest lines of the activity log (GET /api/activity), already
        filtered and worded by the page. Never made up: until the log answers
-       it says it is loading, and an empty log says so. -->
+       it says it is loading, and an empty log says so. The rows step in one
+       after another when they arrive. -->
   <section class="rd-card rd-activity" :aria-labelledby="`${uid}-heading`" :aria-busy="items == null">
     <div class="rd-card-heading">
       <div>
@@ -12,7 +13,7 @@
     </div>
     <p v-if="items == null" class="rd-activity-note" role="status">{{ failed ? t('activity.failed_load') : t('activity.loading') }}</p>
     <ul v-else-if="items.length" class="rd-activity-list" role="list">
-      <li v-for="item in items" :key="item.id" class="rd-activity-row">
+      <li v-for="(item, i) in items" :key="item.id" class="rd-activity-row" :style="{ '--i': i }">
         <span class="rd-activity-icon" :class="`rd-activity-${item.outcome}`"><FaIcon :name="iconFor(item)" /></span>
         <div class="min-w-0">
           <p class="rd-activity-label">{{ item.label }}</p>
@@ -26,7 +27,7 @@
         <span v-else class="rd-activity-time">{{ t('activity.unknown_time') }}</span>
       </li>
     </ul>
-    <div v-else class="rd-activity-empty">
+    <div v-else class="rd-activity-empty rd-late">
       <span class="rd-activity-icon"><FaIcon name="clock-rotate-left" /></span>
       <div><p>{{ t('activity.empty') }}</p><p>{{ t('activity.empty_note') }}</p></div>
     </div>

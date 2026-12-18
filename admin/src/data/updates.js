@@ -23,6 +23,21 @@ export const SECTIONS = {
 
 export const UPDATES = [
   {
+    id: 'results-chart-motion',
+    at: '2026-12-18T03:25:00Z',
+    section: 'admin',
+    any: ['results.view'],
+    title: 'The Results chart comes alive',
+    summary: 'The chart on Home and Results has been rebuilt, and every figure on the page now arrives with a short animation instead of appearing all at once.',
+    points: [
+      'Pick a figure (hours saved, collected, calls returned or reminders sent) and its total shows large, with how it moved against the period before and its best day.',
+      'The line draws itself in as a smooth curve; bars rise one after another. Switching figure or chart type redraws it.',
+      'Under the chart: the total for the period before and the average per day, week or month.',
+      'The figures across the top, the goal and the hours by task count up, the goal bar fills and the task columns rise. When new figures arrive, the numbers count from the old value to the new one.',
+      'If your device is set to reduce motion, everything shows at once, without the animations.',
+    ],
+  },
+  {
     id: 'results-new-design',
     at: '2026-12-18T02:56:00Z',
     section: 'admin',

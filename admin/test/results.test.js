@@ -185,3 +185,27 @@ test('Hours by task: every task, largest first, each with its hours', async () =
   assert.ok(new Set(tasks.map((t) => t.hours)).size > 2, 'the fixture has different hours to order')
   assert.ok(text.includes(listed.join(' ')), `in order: ${listed.join(' | ')}\n got: ${text}`)
 })
+
+// The figures count up in the browser, but what is drawn before any script
+// runs (and with reduced motion) is the real figure, never the zero it counts
+// from.
+test('The chart opens on the chosen figure at its real value, with the period before and the average', async () => {
+  const { renderVue, textOf } = await import('./support/renderVue.js')
+  const metric = (key, label, points, previousPoints) => ({
+    key, label, points, previousPoints,
+    value: points.reduce((a, b) => a + b, 0),
+    headlineFor: (v) => `${hours(v)} h`, format: (v) => `${hours(v)} h`, axis: (v) => hours(v),
+    delta: delta(6, 3, { kind: 'hours' }), formatDelta: (v) => `${v} h`,
+  })
+  const props = {
+    metrics: [metric('hours', 'Hours saved', [1, 3, 2], [1, 1, 1]), metric('calls', 'Calls returned', [4, 0, 0], [])],
+    buckets: ['2026-12-01', '2026-12-02', '2026-12-03'],
+    previousBuckets: ['2026-11-01', '2026-11-02', '2026-11-03'],
+    step: 'day',
+  }
+  const text = textOf(await renderVue('modules/results/ResultsChart.vue', { props }))
+  assert.ok(text.includes('6 h'), `the total of the first figure, got: ${text}`)
+  assert.ok(text.includes('Peak 3 h on Dec 2, 2026'), `its peak, got: ${text}`)
+  assert.ok(text.includes('Period before 3 h Average per day 2 h'), `the summary row, got: ${text}`)
+  assert.ok(!/\b0 h\b/.test(text), `nothing reads as the zero it counts from, got: ${text}`)
+})

@@ -4,7 +4,10 @@
        task, and a rail with the goal and the one thing that stands out. Home
        adds the period and the latest activity. Container queries, not the
        window, decide the layout, so it holds beside the dock at any width.
-       One short settle on load; the figures are final from the first frame. -->
+       Everything arrives in motion: each card settles in, every figure
+       counts up (and counts from the old value to the new one when a
+       refresh brings new numbers), the goal bar fills, the task columns
+       rise, the activity rows step in. Reduced motion shows it all at once. -->
   <div class="rd-canvas">
     <div class="results-overview font-ui">
       <ul class="rd-kpis" role="list">
@@ -13,12 +16,15 @@
             <h2 class="font-ui">{{ k.label }}</h2>
             <span class="rd-icon-tile"><FaIcon :name="k.icon" /></span>
           </div>
-          <p class="rd-kpi-value tabular-nums">{{ k.value.main }}<span v-if="k.value.minor" class="rd-money-minor">{{ k.value.minor }}</span></p>
-          <div class="rd-kpi-comparison">
+          <p class="rd-kpi-value tabular-nums">
+            <CountUp v-if="k.num != null" :value="k.num" :format="k.show" :delay="45 + i * 20" minor-class="rd-money-minor" />
+            <template v-else>—</template>
+          </p>
+          <div class="rd-kpi-comparison rd-late">
             <DeltaBadge :delta="k.delta" :format="k.formatDelta" size="sm" />
             <span v-if="k.before" class="tabular-nums">{{ k.before }}</span>
           </div>
-          <p class="rd-kpi-note">{{ k.sub }}</p>
+          <p class="rd-kpi-note rd-late">{{ k.sub }}</p>
         </li>
       </ul>
 
@@ -42,16 +48,16 @@
             <h2 :id="`${uid}-goal`" class="font-ui">{{ t('goal.title') }}</h2>
           </div>
           <div class="rd-goal-figure tabular-nums">
-            <span>{{ fmt.hours(cur.totalHours, locale) }}</span>
+            <CountUp :value="cur.totalHours" :format="(v) => fmt.hours(v, locale)" :delay="70" />
             <p>{{ t('goal.of', { goal: fmt.hours(goal.target, locale) }) }}</p>
           </div>
-          <p class="rd-goal-progress">{{ t('goal.progress', { percent: fmt.percent(goal.progress, locale) }) }}</p>
+          <p class="rd-goal-progress">{{ progressWords[0] }}<CountUp :value="goal.progress" :format="(v) => fmt.percent(v, locale)" :delay="70" />{{ progressWords[1] }}</p>
           <div class="rd-goal-track" role="progressbar" :aria-valuenow="Math.round(goal.progress * 100)" aria-valuemin="0" aria-valuemax="100"
             :aria-labelledby="`${uid}-goal`" :aria-valuetext="`${fmt.hours(cur.totalHours, locale)} h ${t('goal.of', { goal: fmt.hours(goal.target, locale) })}`">
             <span :style="{ width: `${Math.min(100, goal.progress * 100)}%` }"></span>
           </div>
           <p class="rd-goal-target">{{ goal.kind === 'month' ? t('goal.month', { goal: fmt.hours(goal.target, locale) }) : t('goal.period', { goal: fmt.hours(goal.target, locale), days: goal.days }) }}</p>
-          <p class="rd-goal-pace"><FaIcon name="chart-line" />{{ goalLine }}</p>
+          <p class="rd-goal-pace rd-late"><FaIcon name="chart-line" />{{ goalLine }}</p>
           <button v-if="editable" type="button" class="rd-goal-edit" @click="$emit('edit-goal')">{{ t('goal.change') }}</button>
         </section>
 
@@ -60,8 +66,8 @@
             <span class="rd-insight-icon"><FaIcon name="bolt" /></span>
             <h2 :id="`${uid}-insight`" class="font-ui">{{ t('insight.title') }}</h2>
           </div>
-          <p class="rd-insight-copy">{{ insightText }}</p>
-          <p v-if="insightRow" class="rd-insight-note">{{ t('insight.note') }}</p>
+          <p :key="insightText" class="rd-insight-copy rd-late">{{ insightText }}</p>
+          <p v-if="insightRow" class="rd-insight-note rd-late">{{ t('insight.note') }}</p>
         </section>
       </aside>
 
@@ -79,6 +85,7 @@ import ResultsChart from './ResultsChart.vue'
 import DeltaBadge from './DeltaBadge.vue'
 import TaskHoursCard from './TaskHoursCard.vue'
 import RecentActivity from './RecentActivity.vue'
+import CountUp from './CountUp.vue'
 import * as fmt from './format.js'
 
 // data: GET /api/results. editable: the page offers "Change the goal" (Home does not).
@@ -109,35 +116,34 @@ const deltaWords = (kind) => (value, unit) => {
   if (kind === 'minutes') return fmt.duration(value)
   return fmt.count(value, locale.value)
 }
-const plain = (s) => ({ main: s, minor: '' })
 
 const metrics = computed(() => {
   const c = cur.value, p = prev.value, l = locale.value
   return [
     {
       key: 'hours', label: t('metric.hours'),
-      headline: plain(`${fmt.hours(c.totalHours, l)} h`),
+      value: c.totalHours, headlineFor: (v) => `${fmt.hours(v, l)} h`,
       delta: fmt.delta(c.totalHours, p.totalHours, { kind: 'hours' }), formatDelta: deltaWords('hours'),
       points: c.hoursPoints, previousPoints: p.hoursPoints,
       format: (v) => `${fmt.hours(v, l)} h`, axis: (v) => fmt.hours(v, l),
     },
     {
       key: 'collected', label: t('metric.collected'),
-      headline: fmt.money(c.collected.cents, l),
+      value: c.collected.cents, headlineFor: (v) => fmt.money(v, l),
       delta: fmt.delta(c.collected.cents, p.collected.cents, { kind: 'money' }), formatDelta: deltaWords('money'),
       points: c.collected.points, previousPoints: p.collected.points,
       format: (v) => fmt.moneyText(v, l), axis: (v) => fmt.moneyShort(v, l),
     },
     {
       key: 'callbacks', label: t('metric.callbacks'),
-      headline: plain(fmt.count(c.calls.calledBack, l)),
+      value: c.calls.calledBack, headlineFor: (v) => fmt.count(v, l),
       delta: fmt.delta(c.calls.calledBack, p.calls.calledBack), formatDelta: deltaWords('count'),
       points: c.calls.calledBackPoints, previousPoints: p.calls.calledBackPoints,
       format: (v) => fmt.count(v, l), axis: (v) => fmt.count(v, l),
     },
     {
       key: 'reminders', label: t('metric.reminders'),
-      headline: plain(fmt.count(c.reminders.sent, l)),
+      value: c.reminders.sent, headlineFor: (v) => fmt.count(v, l),
       delta: fmt.delta(c.reminders.sent, p.reminders.sent), formatDelta: deltaWords('count'),
       points: c.reminders.sentPoints, previousPoints: p.reminders.sentPoints,
       format: (v) => fmt.count(v, l), axis: (v) => fmt.count(v, l),
@@ -156,6 +162,9 @@ const goalLine = computed(() => {
   return t('goal.left', { hours: fmt.hours(g.target - cur.value.totalHours, l) })
 })
 
+// "{percent} of goal" around a percent that counts up.
+const progressWords = computed(() => t('goal.progress', { percent: '\u0000' }).split('\u0000'))
+
 const insightRow = computed(() => fmt.insight(cur.value, prev.value, locale.value))
 const insightText = computed(() => (insightRow.value ? t(insightRow.value.key, insightRow.value.vars) : t('insight.none')))
 
@@ -170,7 +179,7 @@ const kpis = computed(() => {
   return [
     {
       key: 'callbacks', icon: 'phone-volume', label: t('kpi.callbacks'),
-      value: plain(callable ? fmt.percent(c.calls.callBackRate, l) : '—'),
+      num: callable ? c.calls.callBackRate : null, show: (v) => fmt.percent(v, l),
       delta: callable && p.calls.callBackRate != null ? fmt.delta(c.calls.callBackRate, p.calls.callBackRate, { kind: 'rate' }) : fmt.delta(null, null),
       formatDelta: deltaWords('rate'),
       sub: callable ? t('kpi.callbacks_sub', { back: fmt.count(c.calls.calledBack, l), callable: fmt.count(callable, l), waiting: fmt.count(c.calls.waiting, l) }) : t('kpi.callbacks_none'),
@@ -178,7 +187,7 @@ const kpis = computed(() => {
     },
     {
       key: 'speed', icon: 'clock', label: t('kpi.speed'),
-      value: plain(fmt.duration(c.calls.medianMinutesToCallBack)),
+      num: c.calls.medianMinutesToCallBack, show: (v) => fmt.duration(v),
       delta: fmt.delta(c.calls.medianMinutesToCallBack, p.calls.medianMinutesToCallBack, { kind: 'minutes', lowerIsBetter: true }),
       formatDelta: deltaWords('minutes'),
       sub: t('kpi.speed_sub'),
@@ -186,7 +195,7 @@ const kpis = computed(() => {
     },
     {
       key: 'reminders', icon: 'bell', label: t('kpi.reminders'),
-      value: plain(fmt.count(c.reminders.delivered, l)),
+      num: c.reminders.delivered, show: (v) => fmt.count(v, l),
       delta: fmt.delta(c.reminders.delivered, p.reminders.delivered), formatDelta: deltaWords('count'),
       sub: c.reminders.sent
         ? t('kpi.reminders_sub', { rate: fmt.percent(c.reminders.deliveredRate, l), sent: fmt.count(c.reminders.sent, l), read: fmt.count(c.reminders.read, l) })
@@ -195,7 +204,7 @@ const kpis = computed(() => {
     },
     {
       key: 'paid', icon: 'file-invoice-dollar', label: t('kpi.paid', { days: paid.days }),
-      value: fmt.money(paid.cents, l),
+      num: paid.cents, show: (v) => fmt.money(v, l),
       delta: fmt.delta(paid.cents, paidBefore.cents, { kind: 'money' }), formatDelta: deltaWords('money'),
       sub: paid.clients ? t('kpi.paid_sub', { count: paid.clients }) : t('kpi.paid_none'),
       before: before(fmt.moneyText(paidBefore.cents, l)),
