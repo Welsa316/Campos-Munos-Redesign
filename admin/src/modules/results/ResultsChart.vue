@@ -3,17 +3,16 @@
        carry each figure's total and how it moved; the chart below draws the
        chosen one. Hover, or focus the chart and use the arrow keys, to read
        a point. -->
-  <div class="flex flex-col min-w-0">
-    <div role="tablist" :aria-label="t('chart.metrics')" class="grid grid-cols-2 lg:grid-cols-4 gap-px bg-gray-200 rounded-xl overflow-hidden ring-1 ring-gray-200"
+  <div class="results-chart flex flex-col min-w-0">
+    <div role="tablist" :aria-label="t('chart.metrics')" class="rc-tabs"
       @keydown="tabKeys">
       <button v-for="(m, i) in metrics" :key="m.key" :id="`rc-tab-${uid}-${m.key}`" ref="tabEls" type="button" role="tab"
         :aria-selected="m.key === active.key" :aria-controls="`rc-panel-${uid}`" :tabindex="m.key === active.key ? 0 : -1"
         @click="select(i)"
-        :class="m.key === active.key ? 'bg-white' : 'bg-gray-50 hover:bg-white'"
-        class="relative text-left px-3.5 sm:px-4 pt-3 pb-3.5 min-w-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-navy">
-        <span v-if="m.key === active.key" class="absolute inset-x-0 top-0 h-[3px] bg-brand-navy" aria-hidden="true"></span>
-        <span class="block text-[12px] font-semibold text-gray-600 leading-tight">{{ m.label }}</span>
-        <span class="mt-1 flex items-baseline gap-2 flex-wrap">
+        :class="m.key === active.key ? 'rc-tab-selected' : 'rc-tab-idle'"
+        class="rc-tab text-left min-w-0">
+        <span class="rc-tab-label block text-[12px] font-semibold text-gray-600 leading-tight">{{ m.label }}</span>
+        <span class="mt-2 flex flex-col items-start gap-2">
           <span class="text-[20px] sm:text-[22px] font-semibold tracking-tight text-gray-900 tabular-nums leading-none">
             {{ m.headline.main }}<span v-if="m.headline.minor" class="text-[0.6em] text-gray-500 align-[0.35em]">{{ m.headline.minor }}</span>
           </span>
@@ -35,7 +34,7 @@
         <button v-for="(k, i) in TYPES" :key="k.key" type="button" role="radio" :aria-checked="type === k.key" :tabindex="type === k.key ? 0 : -1"
           :title="t(`chart.${k.key}`)" :aria-label="t(`chart.${k.key}`)" @click="type = k.key" ref="typeEls" :data-i="i"
           :class="type === k.key ? 'bg-brand-navy text-white' : 'text-gray-600 hover:bg-brand-surface'"
-          class="w-9 h-8 rounded-md inline-flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-navy">
+          class="w-11 h-11 rounded-lg inline-flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-navy">
           <svg width="16" height="14" viewBox="0 0 16 14" fill="none" aria-hidden="true">
             <path v-if="k.key === 'area'" d="M1 12 L5 6 L9 8 L15 2 L15 13 L1 13 Z" fill="currentColor" opacity="0.85" />
             <path v-else-if="k.key === 'line'" d="M1 11 L5 5 L9 8 L15 2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
@@ -49,10 +48,10 @@
       <div ref="plot" tabindex="0" role="group" aria-roledescription="chart" :aria-label="t('chart.label', { metric: active.label })" :aria-describedby="`rc-live-${uid}`"
         class="relative select-none rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-navy"
         @pointermove="onPointer" @pointerleave="hover = null" @focus="onFocus" @blur="hover = null" @keydown="plotKeys">
-        <svg v-if="width" :width="width" :height="H" :viewBox="`0 0 ${width} ${H}`" class="block overflow-visible">
+        <svg v-if="width" :width="width" :height="H" :viewBox="`0 0 ${width} ${H}`" class="block max-w-full overflow-visible" aria-hidden="true">
           <defs>
             <linearGradient :id="`rc-fill-${uid}`" x1="0" x2="0" y1="0" y2="1">
-              <stop offset="0%" style="stop-color: var(--chart-1); stop-opacity: 0.26" />
+              <stop offset="0%" style="stop-color: var(--chart-1); stop-opacity: 0.2" />
               <stop offset="100%" style="stop-color: var(--chart-1); stop-opacity: 0" />
             </linearGradient>
           </defs>
@@ -64,7 +63,7 @@
             </template>
             <text v-for="i in xTicks" :key="`x${i}`" :x="x(i)" :y="H - 6" :text-anchor="i === 0 && n > 1 ? 'start' : i === n - 1 && n > 1 ? 'end' : 'middle'" class="rc-axis">{{ xLabel(i) }}</text>
           </g>
-          <g :key="`${active.key}-${type}`" class="rc-draw">
+          <g>
             <!-- the period before: dashed line (or ghost bars) -->
             <template v-if="type === 'bars'">
               <rect v-for="(v, i) in prevPts" :key="`p${i}`" :x="barX(i) + barW * 0.58" :y="y(v)" :width="barW * 0.42" :height="Math.max(0, y(0) - y(v))"
@@ -95,7 +94,7 @@
         <p v-if="!hasData" class="absolute inset-0 flex items-center justify-center text-[13px] text-gray-500 pointer-events-none">{{ t('chart.empty') }}</p>
 
         <div v-if="hover != null && width" aria-hidden="true" :style="tipStyle"
-          class="absolute top-1 z-10 pointer-events-none rounded-lg bg-white ring-1 ring-gray-200 shadow-lg px-3 py-2 text-[12px] min-w-[150px]">
+          class="rc-tooltip absolute top-1 z-10 pointer-events-none rounded-xl bg-white px-3 py-2.5 text-[12px]">
           <p class="font-semibold text-gray-900">{{ bucketLabel(buckets[hover]) }}</p>
           <p class="mt-1 flex items-center justify-between gap-4">
             <span class="inline-flex items-center gap-1.5 text-gray-600"><span class="w-2 h-2 rounded-full" style="background: var(--chart-1)"></span>{{ t('chart.current') }}</span>
@@ -109,7 +108,7 @@
       </div>
       <p :id="`rc-live-${uid}`" class="sr-only" aria-live="polite">{{ liveText }}</p>
 
-      <p class="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-gray-600 tabular-nums">
+      <p class="rc-caption mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-gray-600 tabular-nums">
         <span class="font-semibold text-gray-800">{{ t('chart.total', { value: active.format(curTotal) }) }}</span>
         <span v-if="prevPts.length">{{ t('chart.before', { value: active.format(prevTotal) }) }}</span>
         <span v-if="hasData && n > 1">{{ t('chart.peak_on', { value: active.format(curPts[peak]), date: bucketLabel(buckets[peak]) }) }}</span>
@@ -119,7 +118,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, nextTick, useId, watch } from 'vue'
 import { useT } from '../../i18n/translator.js'
 import { RESULTS } from '../../i18n/results.js'
 import { niceScale, spreadTicks, shortDay, monthName } from './format.js'
@@ -139,7 +138,7 @@ const props = defineProps({
   tall: { type: Boolean, default: false },
 })
 const { t, locale } = useT(RESULTS)
-const uid = Math.random().toString(36).slice(2, 8)
+const uid = useId()
 
 const TYPES = [{ key: 'area' }, { key: 'line' }, { key: 'bars' }]
 const type = ref('area')
@@ -217,6 +216,11 @@ function onPointer(e) {
   for (let i = 1; i < n.value; i++) if (Math.abs(x(i) - px) < Math.abs(x(best) - px)) best = i
   hover.value = best
 }
+// A parent can replace the period while a point is being read: keep the
+// highlighted point inside the new period.
+watch([n, () => active.value.key], () => {
+  if (hover.value != null) hover.value = n.value ? Math.min(hover.value, n.value - 1) : null
+})
 function onFocus() { if (hover.value == null && n.value) hover.value = n.value - 1 }
 function plotKeys(e) {
   if (!n.value) return
@@ -227,7 +231,8 @@ function plotKeys(e) {
   hover.value = next
 }
 const tipStyle = computed(() => {
-  const w = 170
+  // Wide enough for the Spanish labels; never wider than the chart.
+  const w = Math.min(244, width.value)
   const left = Math.min(Math.max(0, x(hover.value) - w / 2), Math.max(0, width.value - w))
   return { left: `${left}px`, width: `${w}px` }
 })
@@ -247,8 +252,16 @@ const liveText = computed(() => {
 .rc-axis { font-size: 11px; fill: var(--text-muted); font-variant-numeric: tabular-nums; }
 /* Readable where it crosses a line: a ring of the card's own colour. */
 .rc-halo { paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; }
-/* A new figure or chart type fades in where it sits; nothing travels. */
-.rc-draw { animation: rc-in 0.32s cubic-bezier(0.22, 1, 0.36, 1) both; }
-@keyframes rc-in { from { opacity: 0; } to { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .rc-draw { animation: none; } }
+/* The figures as underlined tabs: two by two in a narrow card, four abreast
+   once the card is wide enough. Switching figures redraws in place. */
+.results-chart { container-type: inline-size; }
+.rc-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 14px; }
+.rc-tab { border-bottom: 2px solid var(--divider); padding: 0 0 13px; overflow-wrap: anywhere; transition: border-color 0.15s; }
+.rc-tab-label { min-height: 2.6em; }
+.rc-tab-selected { border-color: var(--primary-ring); }
+.rc-tab-idle:hover { border-color: var(--border-strong); }
+.rc-tab:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.rc-caption { border-top: 1px solid var(--divider); padding-top: 14px; line-height: 1.7; }
+.rc-tooltip { border: 1px solid var(--border-strong); }
+@container (min-width: 380px) { .rc-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 </style>

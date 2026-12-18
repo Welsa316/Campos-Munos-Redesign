@@ -1,86 +1,101 @@
 <template>
-  <!-- The Results landing (and the administrator's Home): the chart beside
-       the goal and the one thing that stands out, then four figures against
-       the period before. One short fade on load; nothing moves on scroll. -->
-  <div class="ro-in flex flex-col gap-3 sm:gap-4">
-    <div class="grid grid-cols-1 lg:grid-cols-3 gap-3 sm:gap-4">
-      <section :class="large ? 'sm:p-6 rounded-3xl' : 'sm:p-5 rounded-2xl'" class="ro-card lg:col-span-2 bg-white ring-1 ring-gray-200 p-4 min-w-0" :aria-label="t('page.title')" style="--i: 0">
-        <ResultsChart :metrics="metrics" :buckets="data.current.buckets" :previous-buckets="data.previous.buckets" :step="data.current.step" :tall="large" />
+  <!-- The Results overview (the administrator's Home and the Results page):
+       four figures against the period before, the chart beside the hours by
+       task, and a rail with the goal and the one thing that stands out. Home
+       adds the period and the latest activity. Container queries, not the
+       window, decide the layout, so it holds beside the dock at any width.
+       One short settle on load; the figures are final from the first frame. -->
+  <div class="rd-canvas">
+    <div class="results-overview font-ui">
+      <ul class="rd-kpis" role="list">
+        <li v-for="(k, i) in kpis" :key="k.key" class="rd-card rd-kpi rd-enter" :style="{ '--enter-delay': `${45 + i * 20}ms` }">
+          <div class="rd-kpi-heading">
+            <h2 class="font-ui">{{ k.label }}</h2>
+            <span class="rd-icon-tile"><FaIcon :name="k.icon" /></span>
+          </div>
+          <p class="rd-kpi-value tabular-nums">{{ k.value.main }}<span v-if="k.value.minor" class="rd-money-minor">{{ k.value.minor }}</span></p>
+          <div class="rd-kpi-comparison">
+            <DeltaBadge :delta="k.delta" :format="k.formatDelta" size="sm" />
+            <span v-if="k.before" class="tabular-nums">{{ k.before }}</span>
+          </div>
+          <p class="rd-kpi-note">{{ k.sub }}</p>
+        </li>
+      </ul>
+
+      <section class="rd-card rd-chart rd-enter" :aria-labelledby="`${uid}-chart`">
+        <div class="rd-card-heading">
+          <h2 :id="`${uid}-chart`" class="font-ui">{{ chartTitle || t('chart.heading') }}</h2>
+          <FaIcon name="chart-line" class="rd-heading-icon" />
+        </div>
+        <ResultsChart :metrics="metrics" :buckets="data.current.buckets" :previous-buckets="data.previous.buckets" :step="data.current.step" />
       </section>
 
-      <div class="flex flex-col gap-3 sm:gap-4 min-w-0">
+      <TaskHoursCard class="rd-enter" :tasks="cur.tasks" />
+
+      <aside class="rd-rail" :aria-label="t('rail.heading')">
+        <slot name="rail-top" />
+        <h2 class="rd-rail-heading font-ui">{{ t('rail.heading') }}</h2>
         <!-- The goal: on the theme's navigation colour, the one dark card. -->
-        <section :class="large ? 'p-6 sm:p-7 rounded-3xl' : 'p-5 rounded-2xl'" class="ro-card glass glass-navy flex flex-col" style="--i: 1" :aria-labelledby="`ro-goal-${uid}`">
-          <div class="flex items-start justify-between gap-3">
-            <h3 :id="`ro-goal-${uid}`" class="font-ui text-[13px] font-semibold text-glass-navy-ink opacity-85 flex items-center gap-1.5">
-              <FaIcon name="clock" class="text-[12px]" />{{ t('goal.title') }}
-            </h3>
-            <button v-if="editable" type="button" @click="$emit('edit-goal')"
-              class="text-[12px] font-semibold text-glass-navy-ink opacity-85 hover:opacity-100 underline underline-offset-2 decoration-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--summary-b-text)]">{{ t('goal.change') }}</button>
+        <section class="rd-goal rd-enter" :aria-labelledby="`${uid}-goal`">
+          <div class="rd-goal-heading">
+            <span class="rd-goal-icon"><FaIcon name="clock" /></span>
+            <h2 :id="`${uid}-goal`" class="font-ui">{{ t('goal.title') }}</h2>
           </div>
-          <p class="mt-4 flex items-baseline gap-2 text-glass-navy-ink">
-            <span :class="large ? 'text-[56px] sm:text-[64px]' : 'text-[44px]'" class="font-light tracking-tight leading-none tabular-nums">{{ fmt.hours(data.current.totalHours, locale) }}</span>
-            <span class="text-[15px] opacity-80">{{ t('goal.of', { goal: fmt.hours(goal.target, locale) }) }}</span>
-          </p>
-          <div class="mt-4 h-2 rounded-full overflow-hidden" style="background: color-mix(in srgb, var(--summary-b-text) 20%, transparent)"
-            role="progressbar" :aria-valuenow="Math.round(goal.progress * 100)" aria-valuemin="0" aria-valuemax="100" :aria-labelledby="`ro-goal-${uid}`">
-            <div class="h-full rounded-full ro-bar" :style="{ width: `${Math.max(goal.progress > 0 ? 2 : 0, goal.progress * 100)}%`, background: 'var(--summary-b-text)' }"></div>
+          <div class="rd-goal-figure tabular-nums">
+            <span>{{ fmt.hours(cur.totalHours, locale) }}</span>
+            <p>{{ t('goal.of', { goal: fmt.hours(goal.target, locale) }) }}</p>
           </div>
-          <p class="mt-3 text-[12px] text-glass-navy-ink opacity-80 flex flex-wrap justify-between gap-x-3 gap-y-1">
-            <span>{{ goal.kind === 'month' ? t('goal.month', { goal: fmt.hours(goal.target, locale) }) : t('goal.period', { goal: fmt.hours(goal.target, locale), days: goal.days }) }}</span>
-            <span class="font-semibold opacity-100">{{ goalLine }}</span>
-          </p>
+          <p class="rd-goal-progress">{{ t('goal.progress', { percent: fmt.percent(goal.progress, locale) }) }}</p>
+          <div class="rd-goal-track" role="progressbar" :aria-valuenow="Math.round(goal.progress * 100)" aria-valuemin="0" aria-valuemax="100"
+            :aria-labelledby="`${uid}-goal`" :aria-valuetext="`${fmt.hours(cur.totalHours, locale)} h ${t('goal.of', { goal: fmt.hours(goal.target, locale) })}`">
+            <span :style="{ width: `${Math.min(100, goal.progress * 100)}%` }"></span>
+          </div>
+          <p class="rd-goal-target">{{ goal.kind === 'month' ? t('goal.month', { goal: fmt.hours(goal.target, locale) }) : t('goal.period', { goal: fmt.hours(goal.target, locale), days: goal.days }) }}</p>
+          <p class="rd-goal-pace"><FaIcon name="chart-line" />{{ goalLine }}</p>
+          <button v-if="editable" type="button" class="rd-goal-edit" @click="$emit('edit-goal')">{{ t('goal.change') }}</button>
         </section>
 
-        <section :class="large ? 'p-6 sm:p-7 rounded-3xl' : 'p-5 rounded-2xl'" class="ro-card bg-white ring-1 ring-gray-200 flex-1 flex flex-col" style="--i: 2" :aria-labelledby="`ro-insight-${uid}`">
-          <h3 :id="`ro-insight-${uid}`" class="font-ui text-[13px] font-semibold text-gray-600 flex items-center gap-1.5">
-            <FaIcon name="bolt" class="text-[12px] text-brand-navy" />{{ t('insight.title') }}
-          </h3>
-          <p :class="large ? 'text-[17px] sm:text-[19px]' : 'text-[15px]'" class="mt-2.5 leading-snug text-gray-900 font-medium">{{ insightText }}</p>
-          <p v-if="insightRow" class="mt-auto pt-3 text-[11.5px] text-gray-500">{{ t('insight.note') }}</p>
+        <section class="rd-card rd-insight rd-enter" :aria-labelledby="`${uid}-insight`">
+          <div class="rd-insight-heading">
+            <span class="rd-insight-icon"><FaIcon name="bolt" /></span>
+            <h2 :id="`${uid}-insight`" class="font-ui">{{ t('insight.title') }}</h2>
+          </div>
+          <p class="rd-insight-copy">{{ insightText }}</p>
+          <p v-if="insightRow" class="rd-insight-note">{{ t('insight.note') }}</p>
         </section>
-      </div>
+      </aside>
+
+      <RecentActivity v-if="showActivity" class="rd-enter" :items="activity" :failed="activityFailed" :now="activityNow" />
     </div>
-
-    <ul class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4" role="list">
-      <li v-for="(k, i) in kpis" :key="k.key" :style="{ '--i': 3 + i }"
-        :class="large ? 'rounded-3xl p-5 sm:p-6' : 'rounded-2xl p-4 sm:p-5'"
-        class="ro-card bg-white ring-1 ring-gray-200 hover:ring-gray-300 transition-colors flex flex-col min-w-0">
-        <p class="text-[12.5px] font-semibold text-gray-600 flex items-center gap-1.5">
-          <FaIcon :name="k.icon" class="text-[12px] text-gray-400" />{{ k.label }}
-        </p>
-        <p class="mt-2.5 flex items-baseline justify-between gap-2 flex-wrap">
-          <span :class="large ? 'text-[38px] sm:text-[42px]' : 'text-[30px]'" class="font-light tracking-tight leading-none text-gray-900 tabular-nums">
-            {{ k.value.main }}<span v-if="k.value.minor" class="text-[0.55em] text-gray-500 align-[0.6em]">{{ k.value.minor }}</span>
-          </span>
-          <DeltaBadge :delta="k.delta" :format="k.formatDelta" />
-        </p>
-        <p class="mt-2 text-[12px] text-gray-600 leading-snug">{{ k.sub }}</p>
-        <p v-if="k.before" class="mt-0.5 text-[11.5px] text-gray-500 tabular-nums">{{ k.before }}</p>
-      </li>
-    </ul>
   </div>
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, useId } from 'vue'
 import { useT } from '../../i18n/translator.js'
 import { RESULTS } from '../../i18n/results.js'
 import FaIcon from '../../components/FaIcon.vue'
 import ResultsChart from './ResultsChart.vue'
 import DeltaBadge from './DeltaBadge.vue'
+import TaskHoursCard from './TaskHoursCard.vue'
+import RecentActivity from './RecentActivity.vue'
 import * as fmt from './format.js'
 
 // data: GET /api/results. editable: the page offers "Change the goal" (Home does not).
 const props = defineProps({
   data: { type: Object, required: true },
   editable: { type: Boolean, default: false },
-  // Home: the overview is the whole page, so everything runs bigger.
-  large: { type: Boolean, default: false },
+  // The chart card's title ("This month so far" on Home).
+  chartTitle: { type: String, default: '' },
+  // Home: the latest lines of the activity log (RecentActivity.vue).
+  showActivity: { type: Boolean, default: false },
+  activity: { type: Array, default: null },
+  activityFailed: { type: Boolean, default: false },
+  activityNow: { type: Number, default: () => Date.now() },
 })
 defineEmits(['edit-goal'])
 const { t, locale } = useT(RESULTS)
-const uid = Math.random().toString(36).slice(2, 8)
+const uid = useId()
 
 const cur = computed(() => props.data.current)
 const prev = computed(() => props.data.previous)
@@ -189,13 +204,5 @@ const kpis = computed(() => {
 })
 </script>
 
-<style scoped>
-/* One short, staggered fade on load (the cards carry --i). */
-.ro-in .ro-card { animation: ro-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) both; animation-delay: calc(var(--i, 0) * 60ms); }
-@keyframes ro-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-.ro-bar { transition: width 0.6s cubic-bezier(0.22, 1, 0.36, 1); }
-@media (prefers-reduced-motion: reduce) {
-  .ro-in .ro-card { animation: none; }
-  .ro-bar { transition: none; }
-}
-</style>
+<!-- The overview's layout and cards (shared with TaskHoursCard and RecentActivity). -->
+<style src="./resultsDashboard.css"></style>

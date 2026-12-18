@@ -91,14 +91,14 @@ test('Home leads with Results for the administrator only; staff keep their figur
   }
   const admin = await as('admin')
   assert.match(admin, /id="home-results"/)
-  assert.match(admin, /Open Results/)
+  assert.match(admin, /Working out the results/)
   assert.doesNotMatch(admin, /glass-rose/, 'no missed-calls card')
   assert.doesNotMatch(admin, />\s*Go to\s*</, 'no section cards on the administrator\'s Home')
   assert.doesNotMatch(admin, /Who called, who answered/, 'no Call log card')
   const desk = await as('front_desk')
   assert.doesNotMatch(desk, /id="home-results"/)
   assert.match(desk, /glass-rose/, 'the missed-calls card stays')
-  assert.doesNotMatch(desk, /Open Results/)
+  assert.doesNotMatch(desk, /Working out the results/)
   assert.match(desk, />\s*Go to\s*</, 'staff keep their section cards')
 })
 
@@ -127,6 +127,10 @@ test('Home shows the last figures straight away, per account; sign-out forgets t
     const warm = await renderVue('views/DashboardView.vue')
     assert.doesNotMatch(warm, /Working out the results/)
     assert.match(warm, /Missed calls returned/, 'the saved figures are on screen before any answer')
+    const { textOf } = await import('./support/renderVue.js')
+    const words = textOf(warm)
+    assert.match(words, /Period Dec 1 – Dec 17, 2026 Period before Nov 1 – Nov 17, 2026 Open Results/, 'the period card, with the way to Results')
+    assert.match(words, /Recent activity The latest changes in the portal\. Activity log Loading the latest activity…/, 'the log is loading, not shown as empty')
 
     updateProfile({ email: 'other@localhost.test', role: 'admin', capabilities: caps })
     assert.match(await renderVue('views/DashboardView.vue'), /Working out the results/, 'another account does not see them')
@@ -136,4 +140,48 @@ test('Home shows the last figures straight away, per account; sign-out forgets t
   } finally {
     delete globalThis.localStorage
   }
+})
+
+test('Recent activity: what was done, not the reading and housekeeping; repeats fold into one line', async () => {
+  const { recentActivity } = await import('../src/modules/results/recentActivity.js')
+  const tr = (k) => ({ 'activity.system': 'the portal' }[k] || k)
+  const me = { id: 6, email: 'tech@localhost.test', name: 'Walid' }
+  const row = (id, action, extra = {}) => ({ id, at: `2026-12-17T1${id % 10}:00:00Z`, actor: me, action, label: `label ${action}`, outcome: 'ok', source: 'portal', ...extra })
+  const items = [
+    row(20, 'auth.sign_in'),
+    row(19, 'lead.read'),
+    row(18, 'billing.import_previewed'),
+    row(17, 'results.settings'),
+    row(16, 'results.settings'),
+    row(15, 'results.settings'),
+    row(14, 'digest.sent', { actor: null, source: 'system' }),
+    row(13, 'reminders.sent', { outcome: 'failed' }),
+    row(12, 'team.role', { outcome: 'denied' }),
+    row(11, 'colors.set'),
+    row(10, 'billing.import_approved'),
+    row(9, 'calls.placed'),
+  ]
+  const out = recentActivity(items, tr)
+  assert.deepEqual(out.map((r) => [r.action, r.who, r.outcome, r.count]), [
+    ['results.settings', 'Walid', 'ok', 3],
+    ['digest.sent', 'the portal', 'ok', 1],
+    ['reminders.sent', 'Walid', 'failed', 1],
+    ['team.role', 'Walid', 'denied', 1],
+    ['billing.import_approved', 'Walid', 'ok', 1],
+  ])
+  assert.equal(out[0].id, '17', 'a folded line is dated by its latest')
+  assert.deepEqual(recentActivity([], tr), [])
+  assert.deepEqual(recentActivity(undefined, tr), [])
+})
+
+test('Hours by task: every task, largest first, each with its hours', async () => {
+  const { renderVue, textOf } = await import('./support/renderVue.js')
+  const sample = JSON.parse(readFileSync(new URL('./fixtures/results.sample.json', import.meta.url), 'utf8'))
+  const tasks = sample.current.tasks
+  const text = textOf(await renderVue('modules/results/TaskHoursCard.vue', { props: { tasks } }))
+  const { RESULTS } = await import('../src/i18n/results.js')
+  const listed = [...tasks].sort((a, b) => b.hours - a.hours).map((t) => `${RESULTS.en[`task.${t.key}`]} ${hours(t.hours)} h`)
+  assert.equal(tasks.length, 7)
+  assert.ok(new Set(tasks.map((t) => t.hours)).size > 2, 'the fixture has different hours to order')
+  assert.ok(text.includes(listed.join(' ')), `in order: ${listed.join(' | ')}\n got: ${text}`)
 })
