@@ -24,7 +24,7 @@ export const SECTIONS = {
 export const UPDATES = [
   {
     id: 'results-chart-motion',
-    at: '2026-12-18T05:00:00Z',
+    at: '2026-12-18T03:25:00Z',
     section: 'admin',
     any: ['results.view'],
     title: 'The Results chart comes alive',
