@@ -23,6 +23,21 @@ export const SECTIONS = {
 
 export const UPDATES = [
   {
+    id: 'weekly-digest-cards',
+    at: '2026-12-18T05:42:00Z',
+    section: 'admin',
+    any: ['integrations.view'],
+    title: 'The weekly digest now looks like the Results page',
+    summary: 'Friday’s digest to Juan and the office is laid out in cards with charts instead of lines of text. The figures and what they mean have not changed.',
+    points: [
+      'Across the top: website leads, first-time callers and new contacts by text, each with how it moved against last week and the four-week average.',
+      'What people asked about and where they came from as bars; phones as answered against not answered; texts, who is waiting and where this week’s leads stand as small cards.',
+      'The last four weeks as four small charts, this week in dark blue. A week the data cannot support shows a dash, never a zero.',
+      'On a phone the cards and charts stack one per row at full size. Every figure is text in the email as well, so it reads even where pictures are switched off.',
+      'Preview on the Weekly digest card shows it as it will arrive, and Send a test to me sends it to you.',
+    ],
+  },
+  {
     id: 'weekly-digest-texts-office',
     at: '2026-12-18T04:52:00Z',
     section: 'admin',
