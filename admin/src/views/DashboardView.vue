@@ -41,19 +41,29 @@
         <AvatarPicker :visible="showAvatarPicker" :current="profile.avatar" @close="showAvatarPicker = false" @saved="updateProfile" />
 
         <!-- The administrator's Home is the Results overview: what the portal
-             did this month and how it compares (modules/results/). -->
-        <section v-if="showsResults" aria-labelledby="home-results" class="mt-1">
-          <div class="flex items-center justify-between gap-3 px-1 mb-3">
-            <h2 id="home-results" class="font-ui text-[17px] font-semibold tracking-tight text-gray-900 flex items-center gap-2.5">
-              {{ tr('home.heading') }}
-              <span role="status" class="text-[12px] font-medium text-gray-500">{{ refreshing && results && !results.error ? tr('home.updating') : '' }}</span>
-            </h2>
-            <router-link :to="{ name: 'Results' }"
-              class="inline-flex items-center gap-1.5 text-[13px] font-semibold text-brand-navy hover:underline underline-offset-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-navy">
-              {{ tr('home.open') }}<FaIcon name="arrow-right" class="text-[11px]" />
-            </router-link>
-          </div>
-          <ResultsOverview v-if="results && !results.error" :data="results" large />
+             did this month and how it compares (modules/results/), with the
+             period and the latest activity. -->
+        <section v-if="showsResults" id="home-results" :aria-label="tr('home.heading')" class="mt-1">
+          <ResultsOverview v-if="results && !results.error" :data="results" :chart-title="tr('home.heading')"
+            :show-activity="can('activity.view')" :activity="activity" :activity-failed="activityFailed" :activity-now="activityNow">
+            <template #rail-top>
+              <section class="rd-card rd-period rd-enter" aria-labelledby="home-period">
+                <div class="rd-period-heading">
+                  <h2 id="home-period" class="font-ui">{{ tr('period.label') }}</h2>
+                  <FaIcon name="clock" class="text-[13px]" />
+                </div>
+                <p class="rd-period-dates tabular-nums">{{ rangeText(results.current.from, results.current.to, locale) }}</p>
+                <div class="rd-period-before">
+                  <span>{{ tr('period.before') }}</span>
+                  <p class="tabular-nums">{{ rangeText(results.previous.from, results.previous.to, locale) }}</p>
+                </div>
+                <div class="rd-period-foot">
+                  <router-link :to="{ name: 'Results' }" class="rd-link">{{ tr('home.open') }}<FaIcon name="arrow-right" class="text-[10px]" /></router-link>
+                  <span role="status" class="rd-period-status">{{ refreshing ? tr('home.updating') : '' }}</span>
+                </div>
+              </section>
+            </template>
+          </ResultsOverview>
           <div v-else-if="results?.error" class="bg-white rounded-2xl ring-1 ring-gray-200"><LoadError :message="tr('load_failed')" @retry="loadResults" /></div>
           <p v-else class="bg-white rounded-2xl ring-1 ring-gray-200 py-16 text-center text-sm text-gray-500" role="status">{{ tr('loading') }}</p>
         </section>
@@ -149,6 +159,8 @@ import { RESULTS } from '../i18n/results.js'
 import LoadError from '../components/LoadError.vue'
 import ResultsOverview from '../modules/results/ResultsOverview.vue'
 import { readLast, saveLast } from '../modules/results/lastSeen.js'
+import { rangeText } from '../modules/results/format.js'
+import { recentActivity } from '../modules/results/recentActivity.js'
 
 const { adminEmail, profile, can, canAny, updateProfile } = useAuth()
 // The inbox is one place for three channels: an account with any of them has it.
@@ -163,6 +175,10 @@ const showsResults = computed(() => can('results.view'))
 // (lastSeen.js) and refreshed behind it.
 const results = ref(showsResults.value ? readLast(adminEmail.value)?.data ?? null : null)
 const refreshing = ref(false)
+// The latest lines of the activity log, beside the results (null while loading).
+const activity = ref(null)
+const activityFailed = ref(false)
+const activityNow = ref(Date.now())
 const locale = computed(() => (lang.value === 'es' ? 'es-US' : 'en-US'))
 const showAvatarPicker = ref(false)
 const avatarSize = typeof window !== 'undefined' && window.innerWidth >= 640 ? 64 : 56
@@ -376,10 +392,18 @@ function loadResults() {
     .catch(() => { if (!(results.value && !results.value.error)) results.value = { error: true } })
     .finally(() => { refreshing.value = false })
 }
+function loadActivity() {
+  activityFailed.value = false
+  withRetry(() => get('/api/activity'))
+    .then((d) => { activityNow.value = Date.now(); activity.value = recentActivity(d.items, (key) => tr(key)) })
+    // Rows already on screen stay; only an empty card says it failed.
+    .catch(() => { if (!activity.value) activityFailed.value = true })
+}
 function loadFigures({ quiet = false } = {}) {
   const failed = (current) => (quiet && current && !current.error ? current : { error: true })
   if (showsResults.value) {
     loadResults()
+    if (can('activity.view')) loadActivity()
     return
   }
   if (showsBillingFigures.value) {
