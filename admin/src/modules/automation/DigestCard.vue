@@ -57,8 +57,8 @@
           <p v-if="busy === 'preview' && !preview" class="text-[13px] text-gray-500 mt-3" aria-busy="true">{{ t('dg.preview_loading') }}</p>
           <template v-if="preview">
             <p class="text-[13px] font-semibold text-gray-900 mt-3 break-words">{{ preview.subject }}</p>
-            <!-- An email is read on white whatever the portal's theme. Sandboxed: nothing in it can run. -->
-            <iframe :srcdoc="frame" sandbox="" :title="t('dg.preview_title')" class="mt-2 w-full h-[34rem] rounded-lg ring-1 ring-gray-200 bg-white"></iframe>
+            <!-- The email as a whole page, in its own colours whatever the portal's theme. Sandboxed: nothing in it can run. -->
+            <iframe :srcdoc="frame" sandbox="" :title="t('dg.preview_title')" class="mt-2 w-full h-[40rem] rounded-lg ring-1 ring-gray-200 bg-white"></iframe>
           </template>
         </div>
       </div>
@@ -86,10 +86,8 @@ const notice = ref('')
 
 const CHIP = { good: 'bg-emerald-50 text-emerald-800', warn: 'bg-amber-50 text-amber-800', quiet: 'bg-gray-100 text-gray-600' }
 const text = computed(() => digestCardText(status.value, lang.value))
-// The email's own HTML, on a white page with room around it.
-const frame = computed(() => (preview.value
-  ? `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0;padding:24px 16px;background:#ffffff;}</style></head><body>${preview.value.html}</body></html>`
-  : ''))
+// The email is a whole HTML document, its chart pictures written in by the server.
+const frame = computed(() => preview.value?.html || '')
 
 async function load() {
   error.value = ''
