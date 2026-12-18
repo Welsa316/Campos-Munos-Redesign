@@ -24,7 +24,7 @@ export const SECTIONS = {
 export const UPDATES = [
   {
     id: 'results-new-design',
-    at: '2026-12-18T03:10:00Z',
+    at: '2026-12-18T02:56:00Z',
     section: 'admin',
     any: ['results.view'],
     title: 'A new look for Home and Results',
