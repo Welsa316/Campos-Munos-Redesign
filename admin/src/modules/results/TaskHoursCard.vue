@@ -1,7 +1,8 @@
 <template>
   <!-- The hours saved, task by task: one column per task, largest first, with
        a key underneath that carries the words and the figures (the columns
-       are a picture of the key, so assistive technology reads the key). -->
+       are a picture of the key, so assistive technology reads the key). The
+       columns rise one after another and the hours count up. -->
   <section class="rd-card rd-tasks" :aria-labelledby="`${uid}-heading`">
     <div class="rd-card-heading">
       <div>
@@ -10,7 +11,7 @@
       </div>
     </div>
     <ul class="rd-task-bars" aria-hidden="true">
-      <li v-for="(task, i) in rows" :key="task.key" :style="{ '--task-color': i % 2 ? 'var(--chart-2)' : 'var(--chart-1)' }">
+      <li v-for="(task, i) in rows" :key="task.key" :style="{ '--task-color': i % 2 ? 'var(--chart-2)' : 'var(--chart-1)', '--i': i }">
         <div class="rd-task-track"><span class="rd-task-column" :style="{ height: `${maximum ? (task.hours / maximum) * 100 : 0}%` }"></span></div>
         <FaIcon :name="iconFor(task.key)" class="rd-task-icon" />
       </li>
@@ -19,7 +20,7 @@
       <li v-for="task in rows" :key="task.key">
         <FaIcon :name="iconFor(task.key)" class="rd-task-icon" />
         <span>{{ t(`task.${task.key}`) }}</span>
-        <strong class="tabular-nums">{{ fmt.hours(task.hours, locale) }}<span class="rd-task-unit"> h</span></strong>
+        <strong class="tabular-nums"><CountUp :value="task.hours" :format="(v) => fmt.hours(v, locale)" :delay="120" /><span class="rd-task-unit"> h</span></strong>
       </li>
     </ul>
     <p class="rd-task-basis">{{ t('tasks.basis') }}</p>
@@ -31,6 +32,7 @@ import { computed, useId } from 'vue'
 import { useT } from '../../i18n/translator.js'
 import { RESULTS } from '../../i18n/results.js'
 import FaIcon from '../../components/FaIcon.vue'
+import CountUp from './CountUp.vue'
 import * as fmt from './format.js'
 
 // tasks: GET /api/results current.tasks ({ key, count, minutes, hours }).
