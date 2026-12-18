@@ -23,6 +23,20 @@ export const SECTIONS = {
 
 export const UPDATES = [
   {
+    id: 'results-new-design',
+    at: '2026-12-18T03:10:00Z',
+    section: 'admin',
+    any: ['results.view'],
+    title: 'A new look for Home and Results',
+    summary: 'The Results overview has been redesigned: the four figures across the top, the chart beside a new "Hours saved by task" chart, and the goal on the right.',
+    points: [
+      '"Hours saved by task" shows which tasks saved the most time, largest first, with the hours for each.',
+      'On Home, the period you are looking at sits at the top right with a link to Results, and "Updating…" shows there while the newest figures load.',
+      'Home also lists the last few things done in the portal, by a person or by the portal itself, with a link to the full Activity log. Signing in, opening a message and other reading are left out of it.',
+      'Everything follows your chosen theme and language.',
+    ],
+  },
+  {
     id: 'report-status-wins',
     at: '2026-12-18T02:17:00Z',
     section: 'billing',
